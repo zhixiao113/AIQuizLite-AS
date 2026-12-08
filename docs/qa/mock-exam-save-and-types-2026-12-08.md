@@ -26,4 +26,13 @@
 
 - 真实手机检查填空键盘、连线拖动/展开工作区，返回首页/后台后继续考试及历史解析。
 - 完整备份导出/恢复后再次核对未完成考试和历史记录。存储已纳入既有备份，本次未额外做真机 ZIP 往返。
-- 本次未发布正式更新；原有用户文件与浏览器扩展未修改。
+- 原有用户文件与浏览器扩展未修改。
+
+## 正式发布
+
+- 源码提交 `fa41be400508e3911ac527f7e59e4b68eb1e37ce` 已推送 main，版本 `1.1.19 / code 30`。
+- 云端质量检查 `48000059022` 成功；正式发布 `48000387989` 第一次因 Maven HTTP 429 下载依赖失败，第二次通过签名构建、测试、Lint 与发布校验，2026-12-08 06:20:49 UTC 发布完成。
+- [Release v1.1.19](https://github.com/zhixiao113/AIQuizLite-AS/releases/tag/v1.1.19) 公开 APK 已重新下载并由 SDK 验证：包名 `com.example.aiquizlite`，版本 `1.1.19 / 30`，原签名 `6973568484920238d35d94425c70601210ca2eaf7e728326785b66fb7e9576c8`。
+- APK 大小 `5,108,086` 字节；SHA-256 `376c2735dce6f3db5940ec5d8f2727ee022d06e65865d8cb4c2feba3eb4b876d`，与公开 manifest 一致。
+- 更新通道提交 `0836f33e4d1d247689d2e674a1d5c3cb4e99b4a1`：stable/highest `30`、previous `29`；公开 stable.json 与 state.json、Release manifest 一致。publicationId `679c82a6d2764d82b2ac53d3e03663a6`。
+- 公开 APK、manifest、通道快照与发布报告保存在 `artifacts/cloud-verified-v30/`。真机与备份往返验收仍按上面的后续事项执行。
