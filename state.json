@@ -1,5 +1,5 @@
 {
-  "highestCode": 29,
+  "highestCode": 30,
   "stable": {
     "packageName": "com.example.aiquizlite",
     "versionCode": 29,
@@ -334,6 +334,25 @@
       },
       "status": "stable",
       "previousCode": 28
+    },
+    "30": {
+      "manifest": {
+        "packageName": "com.example.aiquizlite",
+        "versionCode": 30,
+        "versionName": "1.1.19",
+        "signerSha256": "6973568484920238d35d94425c70601210ca2eaf7e728326785b66fb7e9576c8",
+        "schemaVersion": 1,
+        "apkSize": 5108086,
+        "apkSha256": "376c2735dce6f3db5940ec5d8f2727ee022d06e65865d8cb4c2feba3eb4b876d",
+        "notes": "模拟考试接入填空题和连线题，填空判分与日常练习一致；自动保存答案、部分连线和当前位置，可退出后继续；新增考试记录，可回看成绩与逐题解析，并保存题目快照。",
+        "sourceCommit": "fa41be400508e3911ac527f7e59e4b68eb1e37ce",
+        "releaseTag": "v1.1.19",
+        "apkUrl": "https://github.com/zhixiao113/AIQuizLite-AS/releases/download/v1.1.19/app-release.apk",
+        "publicationId": "679c82a6d2764d82b2ac53d3e03663a6",
+        "releasedAt": "2026-12-08T06:20:31+00:00"
+      },
+      "status": "candidate",
+      "previousCode": 29
     }
   }
 }
