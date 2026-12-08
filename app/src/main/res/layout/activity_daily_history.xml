@@ -28,6 +28,7 @@
                 android:padding="24dp">
 
                 <TextView
+                    android:id="@+id/historyTitleText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/daily_history_all_title"
@@ -44,6 +45,7 @@
                     android:textSize="15sp" />
 
                 <TextView
+                    android:id="@+id/historySubtitleText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"

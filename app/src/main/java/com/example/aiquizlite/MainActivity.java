@@ -92,7 +92,7 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.typePracticeButton).setOnClickListener(view -> choosePracticeType());
         wrongButton.setOnClickListener(view -> openMode(QuizActivity.MODE_WRONG));
         favoriteButton.setOnClickListener(view -> openMode(QuizActivity.MODE_FAVORITES));
-        mockButton.setOnClickListener(view -> openMode(QuizActivity.MODE_MOCK));
+        mockButton.setOnClickListener(view -> openMockExam());
         restartDailyButton.setOnClickListener(view -> confirmRestartDailyPractice());
         reverseOrderButton.setOnClickListener(view -> toggleDailyOrder());
         refreshHistoryButton.setOnClickListener(view -> clearDailyHistory());
@@ -223,6 +223,33 @@ public class MainActivity extends AppCompatActivity {
         intent.putExtra(QuizActivity.EXTRA_MODE, mode);
         intent.putExtra(QuizActivity.EXTRA_QUESTION_BANK, selectedQuestionBankId);
         startActivity(intent);
+    }
+
+    private void openMockExam() {
+        MockExamAttempt active = new MockExamStore(this).getInProgress(selectedQuestionBankId);
+        List<String> actions = new ArrayList<>();
+        if (active != null) actions.add("继续考试 · 第 " + (active.getCurrentIndex() + 1) + " 题");
+        actions.add("开始新考试");
+        actions.add("考试记录");
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.mock_exam)
+                .setItems(actions.toArray(new String[0]), (dialog, which) -> {
+                    if (which == actions.size() - 1) {
+                        Intent history = new Intent(this, MockHistoryActivity.class);
+                        history.putExtra(QuizActivity.EXTRA_QUESTION_BANK, selectedQuestionBankId);
+                        startActivity(history);
+                        return;
+                    }
+                    Intent exam = new Intent(this, QuizActivity.class);
+                    exam.putExtra(QuizActivity.EXTRA_MODE, QuizActivity.MODE_MOCK);
+                    exam.putExtra(QuizActivity.EXTRA_QUESTION_BANK, selectedQuestionBankId);
+                    if (active != null && which == 0) {
+                        exam.putExtra(QuizActivity.EXTRA_MOCK_ATTEMPT_ID, active.getId());
+                    } else {
+                        exam.putExtra(QuizActivity.EXTRA_NEW_MOCK, true);
+                    }
+                    startActivity(exam);
+                }).show();
     }
 
     private void choosePracticeType() {

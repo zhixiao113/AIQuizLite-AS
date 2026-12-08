@@ -49,6 +49,7 @@ public class QuizActivity extends AppCompatActivity {
     public static final String EXTRA_MODE = "mode";
     public static final String EXTRA_QUESTION_BANK = "question_bank";
     public static final String EXTRA_MOCK_ATTEMPT_ID = "mock_attempt_id";
+    public static final String EXTRA_NEW_MOCK = "new_mock";
     public static final String MODE_DAILY = "daily";
     public static final String MODE_TYPE = "type_practice";
     public static final String EXTRA_QUESTION_TYPE = "question_type";
@@ -178,6 +179,7 @@ public class QuizActivity extends AppCompatActivity {
             }
         } else {
             buildSession();
+            if (isFinishing()) return;
             if (MODE_MEMORIZE.equals(mode) && savedInstanceState != null) {
                 currentIndex = Math.max(0, Math.min(sessionQuestions.size() - 1,
                         savedInstanceState.getInt(STATE_MEMORIZE_INDEX, 0)));
@@ -374,6 +376,17 @@ public class QuizActivity extends AppCompatActivity {
         }
 
         if (MODE_MOCK.equals(mode)) {
+            if (mockAttempt == null && !getIntent().getBooleanExtra(EXTRA_NEW_MOCK, false)) {
+                mockAttempt = mockExamStore.getInProgress(questionBankId);
+            }
+            if (mockAttempt != null && mockAttempt.isCompleted()
+                    && questionBankId.equals(mockAttempt.getQuestionBankId())) {
+                Intent result = new Intent(this, MockResultActivity.class);
+                result.putExtra(EXTRA_MOCK_ATTEMPT_ID, mockAttempt.getId());
+                startActivity(result);
+                finish();
+                return;
+            }
             if (mockAttempt == null || !questionBankId.equals(mockAttempt.getQuestionBankId())) {
                 mockAttempt = MockExamAttempt.create(
                         questionBankId,
@@ -388,6 +401,9 @@ public class QuizActivity extends AppCompatActivity {
             }
             Map<String, Question> questionsById = new HashMap<>();
             for (Question question : allQuestions) {
+                questionsById.put(question.getId(), question);
+            }
+            for (Question question : mockAttempt.getSavedQuestions()) {
                 questionsById.put(question.getId(), question);
             }
             for (MockExamAttempt.Item item : mockAttempt.getItems()) {
@@ -1098,20 +1114,7 @@ public class QuizActivity extends AppCompatActivity {
     }
 
     private void handleMockAction() {
-        Question question = sessionQuestions.get(currentIndex).getQuestion();
-        if (question.isMatching()) {
-            List<MatchingData.Pair> pairs = matchingView.getSelectedPairs();
-            if (pairs.isEmpty()) mockMatchingSelections.remove(question.getId());
-            else mockMatchingSelections.put(question.getId(), pairs);
-            mockAttempt.setMatchingSelection(question.getId(), pairs);
-        } else {
-            List<String> selectedAnswers = collectSelectedAnswers();
-            if (selectedAnswers.isEmpty()) mockSelections.remove(question.getId());
-            else mockSelections.put(question.getId(), selectedAnswers);
-            mockAttempt.setSelection(question.getId(), selectedAnswers);
-        }
-        mockAttempt.setCurrentIndex(currentIndex);
-        mockExamStore.save(mockAttempt);
+        captureMockSelection();
 
         if (currentIndex == sessionQuestions.size() - 1) {
             if (generalSettings.shouldWarnBeforeSubmittingUnansweredMock()
@@ -1779,6 +1782,7 @@ public class QuizActivity extends AppCompatActivity {
             return;
         }
         if (question.isMatching()) {
+            if (matchingView == null) return;
             List<MatchingData.Pair> pairs = matchingView.getSelectedPairs();
             if (pairs.isEmpty()) matchingDrafts.remove(question.getId());
             else matchingDrafts.put(question.getId(), new ArrayList<>(pairs));
@@ -1870,6 +1874,7 @@ public class QuizActivity extends AppCompatActivity {
         }
         Question question = sessionQuestions.get(currentIndex).getQuestion();
         if (question.isMatching()) {
+            if (matchingView == null) return;
             List<MatchingData.Pair> pairs = matchingView.getSelectedPairs();
             if (pairs.isEmpty()) mockMatchingSelections.remove(question.getId());
             else mockMatchingSelections.put(question.getId(), pairs);

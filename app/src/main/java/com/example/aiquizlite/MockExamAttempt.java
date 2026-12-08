@@ -19,6 +19,7 @@ public final class MockExamAttempt {
     private boolean completed;
     private int currentIndex;
     private final List<Item> items;
+    private final DailyPracticeSnapshot questionSnapshot;
 
     private MockExamAttempt(
             String id,
@@ -27,7 +28,8 @@ public final class MockExamAttempt {
             long completedAt,
             boolean completed,
             int currentIndex,
-            List<Item> items
+            List<Item> items,
+            DailyPracticeSnapshot questionSnapshot
     ) {
         this.id = id;
         this.questionBankId = questionBankId;
@@ -36,6 +38,7 @@ public final class MockExamAttempt {
         this.completed = completed;
         this.currentIndex = currentIndex;
         this.items = new ArrayList<>(items);
+        this.questionSnapshot = questionSnapshot;
     }
 
     public static MockExamAttempt create(
@@ -56,23 +59,19 @@ public final class MockExamAttempt {
             boolean shuffleQuestions,
             boolean shuffleOptions
     ) {
-        List<Question> objectiveQuestions = new ArrayList<>();
-        for (Question question : sourceQuestions) {
-            if (!question.isFillBlank()) {
-                objectiveQuestions.add(question);
-            }
-        }
+        List<Question> examQuestions = new ArrayList<>(sourceQuestions);
         if (shuffleQuestions) {
-            Collections.shuffle(objectiveQuestions, random);
+            Collections.shuffle(examQuestions, random);
         }
         int normalizedLimit = GeneralSettingsRules.normalizeMockQuestionLimit(questionLimit);
-        if (normalizedLimit > 0 && objectiveQuestions.size() > normalizedLimit) {
-            objectiveQuestions = new ArrayList<>(objectiveQuestions.subList(0, normalizedLimit));
+        if (normalizedLimit > 0 && examQuestions.size() > normalizedLimit) {
+            examQuestions = new ArrayList<>(examQuestions.subList(0, normalizedLimit));
         }
         List<Item> items = new ArrayList<>();
-        for (Question question : objectiveQuestions) {
+        for (Question question : examQuestions) {
             items.add(new Item(
                     question.getId(),
+                    question.getType(),
                     shuffleOptions
                             ? MockOptionOrderRules.createOptionOrder(question, random)
                             : sourceOptionOrder(question),
@@ -90,7 +89,9 @@ public final class MockExamAttempt {
                 0L,
                 false,
                 0,
-                items
+                items,
+                new DailyPracticeSnapshot(questionBankId, questionBankId, now,
+                        examQuestions, Collections.emptyMap())
         );
     }
 
@@ -132,6 +133,10 @@ public final class MockExamAttempt {
 
     public List<Item> getItems() {
         return Collections.unmodifiableList(items);
+    }
+
+    public List<Question> getSavedQuestions() {
+        return questionSnapshot == null ? Collections.emptyList() : questionSnapshot.questions;
     }
 
     public Item findItem(String questionId) {
@@ -227,6 +232,9 @@ public final class MockExamAttempt {
                 itemArray.put(item.toJson());
             }
             object.put("items", itemArray);
+            if (questionSnapshot != null) {
+                object.put("questionSnapshot", new JSONObject(questionSnapshot.toJson()));
+            }
             return object.toString();
         } catch (Exception e) {
             throw new IllegalStateException("无法保存模拟考试记录", e);
@@ -248,7 +256,10 @@ public final class MockExamAttempt {
                     object.optLong("completedAt", 0L),
                     object.optBoolean("completed", false),
                     object.optInt("currentIndex", 0),
-                    items
+                    items,
+                    object.has("questionSnapshot")
+                            ? DailyPracticeSnapshot.fromJson(object.getJSONObject("questionSnapshot").toString())
+                            : null
             );
         } catch (Exception e) {
             return null;
@@ -286,6 +297,7 @@ public final class MockExamAttempt {
 
     public static final class Item {
         private final String questionId;
+        private final String questionType;
         private final List<String> optionKeyOrder;
         private final List<String> correctAnswers;
         private List<String> selectedAnswers;
@@ -295,6 +307,7 @@ public final class MockExamAttempt {
 
         private Item(
                 String questionId,
+                String questionType,
                 List<String> optionKeyOrder,
                 List<String> correctAnswers,
                 List<String> selectedAnswers,
@@ -303,6 +316,7 @@ public final class MockExamAttempt {
                 List<MatchingData.Pair> selectedPairs
         ) {
             this.questionId = questionId;
+            this.questionType = questionType;
             this.optionKeyOrder = immutableCopy(optionKeyOrder);
             this.correctAnswers = immutableCopy(correctAnswers);
             this.selectedAnswers = immutableCopy(selectedAnswers);
@@ -331,8 +345,11 @@ public final class MockExamAttempt {
         public List<MatchingData.Pair> getSelectedPairs() { return selectedPairs; }
         public boolean isMatching() { return !correctPairs.isEmpty(); }
         public boolean isAnswered() {
-            return isMatching() ? selectedPairs.size() == correctPairs.size()
-                    : !selectedAnswers.isEmpty();
+            if (isMatching()) return selectedPairs.size() == correctPairs.size();
+            if ("fill_blank".equals(questionType)) {
+                return !selectedAnswers.isEmpty() && !selectedAnswers.get(0).trim().isEmpty();
+            }
+            return !selectedAnswers.isEmpty();
         }
 
         public boolean isCorrected() {
@@ -344,6 +361,9 @@ public final class MockExamAttempt {
                 return isAnswered() && new LinkedHashSet<>(selectedPairs)
                         .equals(new LinkedHashSet<>(correctPairs));
             }
+            if ("fill_blank".equals(questionType)) {
+                return isAnswered() && AnswerMatcher.matchesFillBlank(selectedAnswers.get(0), correctAnswers);
+            }
             return sameAnswers(selectedAnswers, correctAnswers);
         }
 
@@ -354,6 +374,7 @@ public final class MockExamAttempt {
         private JSONObject toJson() throws Exception {
             JSONObject object = new JSONObject();
             object.put("questionId", questionId);
+            object.put("questionType", questionType);
             object.put("optionKeyOrder", toArray(optionKeyOrder));
             object.put("correctAnswers", toArray(correctAnswers));
             object.put("selectedAnswers", toArray(selectedAnswers));
@@ -366,6 +387,7 @@ public final class MockExamAttempt {
         private static Item fromJson(JSONObject object) throws Exception {
             return new Item(
                     object.optString("questionId", ""),
+                    object.optString("questionType", "single"),
                     readArray(object.optJSONArray("optionKeyOrder")),
                     readArray(object.optJSONArray("correctAnswers")),
                     readArray(object.optJSONArray("selectedAnswers")),

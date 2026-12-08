@@ -82,6 +82,6 @@ public final class GeneralSettingsRules {
 
     public static String mockQuestionLimitLabel(int value) {
         int normalized = normalizeMockQuestionLimit(value);
-        return normalized == MOCK_ALL_QUESTIONS ? "全部客观题" : normalized + " 题";
+        return normalized == MOCK_ALL_QUESTIONS ? "全部题目" : normalized + " 题";
     }
 }

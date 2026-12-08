@@ -74,6 +74,9 @@ public class MockResultActivity extends AppCompatActivity {
         for (Question question : QuestionRepository.load(this, attempt.getQuestionBankId())) {
             questionsById.put(question.getId(), question);
         }
+        for (Question question : attempt.getSavedQuestions()) {
+            questionsById.put(question.getId(), question);
+        }
 
         ScrollView scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
@@ -143,8 +146,8 @@ public class MockResultActivity extends AppCompatActivity {
         LinearLayout noticeBody = vertical(dp(18));
         noticeBody.addView(text("本次考试规则", 17, R.color.brand_ink, true));
         TextView notice = text(
-                "题目顺序已随机；普通选择题的选项内容已随机，但显示标签始终为 A、B、C、D。"
-                        + "判断题以及引用选项字母、先后顺序的题目不会乱序。",
+                "题目与选项顺序按考试开始时的设置保存；支持单选、多选、判断、填空和连线。"
+                        + "填空题按日常练习规则判分，连线题需完整连接；未完成的连线计入未作答。",
                 14,
                 R.color.brand_text_secondary,
                 false
@@ -419,7 +422,7 @@ public class MockResultActivity extends AppCompatActivity {
             if (FILTER_WRONG.equals(activeFilter) && !item.isWrong()) {
                 continue;
             }
-            if (FILTER_UNANSWERED.equals(activeFilter) && !item.getSelectedAnswers().isEmpty()) {
+            if (FILTER_UNANSWERED.equals(activeFilter) && item.isAnswered()) {
                 continue;
             }
             if (FILTER_FAVORITE.equals(activeFilter) && !favorites.contains(item.getQuestionId())) {
@@ -551,10 +554,14 @@ public class MockResultActivity extends AppCompatActivity {
     }
 
     private void confirmCorrection(Question question, MockExamAttempt.Item item) {
+        if (question.isFillBlank() && AnswerMatcher.cleanFillBlankForStorage(
+                item.getSelectedAnswers().get(0)).isEmpty()) return;
         new AlertDialog.Builder(this)
                 .setTitle(R.string.question_error)
                 .setMessage(
-                        "确认以你的作答作为题库正确答案吗？错题本记录会移除，"
+                        (question.isFillBlank()
+                                ? "确认将你的作答加入填空题可接受答案吗？原答案会保留。错题本记录会移除，"
+                                : "确认以你的作答作为题库正确答案吗？错题本记录会移除，")
                                 + "但本次考试得分仍保持 " + attempt.getScore() + " 分。"
                 )
                 .setNegativeButton(android.R.string.cancel, null)
@@ -562,6 +569,18 @@ public class MockResultActivity extends AppCompatActivity {
                     if (question.isMatching()) {
                         QuestionRepository.saveMatchingAnswerOverride(this,
                                 attempt.getQuestionBankId(), question, item.getSelectedPairs());
+                    } else if (question.isFillBlank()) {
+                        List<String> acceptedAnswers = new ArrayList<>(question.getAnswers());
+                        for (Question latest : QuestionRepository.load(this, attempt.getQuestionBankId())) {
+                            if (latest.getId().equals(question.getId())) {
+                                acceptedAnswers = new ArrayList<>(latest.getAnswers());
+                                break;
+                            }
+                        }
+                        String candidate = AnswerMatcher.cleanFillBlankForStorage(item.getSelectedAnswers().get(0));
+                        if (!AnswerMatcher.containsEquivalentAnswer(acceptedAnswers, candidate)) acceptedAnswers.add(candidate);
+                        QuestionRepository.saveAnswerOverride(this,
+                                attempt.getQuestionBankId(), question.getId(), acceptedAnswers);
                     } else {
                         QuestionRepository.saveAnswerOverride(this,
                                 attempt.getQuestionBankId(), question.getId(), item.getSelectedAnswers());
@@ -595,6 +614,7 @@ public class MockResultActivity extends AppCompatActivity {
         if (answers == null || answers.isEmpty()) {
             return "未作答";
         }
+        if (question.isFillBlank()) return String.join(" / ", answers);
         List<String> formatted = new ArrayList<>();
         for (String answer : answers) {
             Question.Option matched = null;

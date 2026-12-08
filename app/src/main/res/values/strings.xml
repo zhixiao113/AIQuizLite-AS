@@ -13,9 +13,9 @@
     <string name="daily_practice">日常刷题</string>
     <string name="wrong_book">错题本</string>
     <string name="mock_exam">模拟考试</string>
-    <string name="mock_exam_description">客观题随机顺序，选项自动打乱，最后统一交卷；填空题暂不进入模拟考试</string>
+    <string name="mock_exam_description">支持单选、多选、判断、填空和连线，统一交卷；进度与考试记录自动保存</string>
     <string name="empty_wrong_book">当前还没有错题，先去刷几道题。</string>
-    <string name="empty_mock_exam">当前题库没有可用于模拟考试的单选、多选或判断题。</string>
+    <string name="empty_mock_exam">当前题库没有可用于模拟考试的题目。</string>
     <string name="empty_question_bank">当前题库没有可作答的题目。</string>
     <string name="empty_favorites">当前题库还没有收藏题。</string>
     <string name="favorite_book">收藏题</string>
@@ -68,7 +68,7 @@
     <string name="restart_daily_practice">重新开始</string>
     <string name="reverse_daily_practice">倒序刷题</string>
     <string name="learning_tools">学习工具</string>
-    <string name="home_mock_description">客观题随机组卷，完成后统一交卷</string>
+    <string name="home_mock_description">全题型组卷，自动保存进度与考试记录</string>
     <string name="home_footer">AI 认证考试练习</string>
     <string name="drawer_footer">AIQuizLite · 本地题库练习</string>
     <string name="ai_explanation">AI讲解</string>

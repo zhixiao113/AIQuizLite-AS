@@ -168,7 +168,7 @@ public class GeneralSettingsActivity extends AppCompatActivity {
         addSectionTitle(content, "模拟考试");
         LinearLayout mock = sectionCard(content);
         addChoiceRow(mock, R.drawable.ic_general_exam,
-                "默认考试题量", "题量不足时使用当前题库全部客观题",
+                "默认考试题量", "题量不足时使用当前题库全部题目",
                 GeneralSettingsRules.mockQuestionLimitLabel(settings.getMockQuestionLimit()),
                 view -> showMockCountChoices());
         addDivider(mock);
@@ -604,7 +604,7 @@ public class GeneralSettingsActivity extends AppCompatActivity {
     }
 
     private void showMockCountChoices() {
-        String[] labels = {"20 题", "50 题", "100 题", "全部客观题"};
+        String[] labels = {"20 题", "50 题", "100 题", "全部题目"};
         int[] values = {20, 50, 100, GeneralSettingsRules.MOCK_ALL_QUESTIONS};
         int checked = indexOf(values, settings.getMockQuestionLimit());
         new AlertDialog.Builder(this)
