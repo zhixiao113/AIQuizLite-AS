@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -21,6 +22,8 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -28,10 +31,16 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.AccessibilityDelegateCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+import androidx.annotation.ColorRes;
+import androidx.annotation.DrawableRes;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -39,13 +48,12 @@ import com.google.android.material.card.MaterialCardView;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
-import java.util.Locale;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -53,9 +61,8 @@ public class QuestionBankActivity extends AppCompatActivity {
     private static final long DRAG_HOLD_MS = 900L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
     private final List<QuestionRepository.QuestionBank> currentBanks = new ArrayList<>();
-    private final Map<String, String> bankDetails = new HashMap<>();
+    private final Set<String> checkedBankIds = new LinkedHashSet<>();
     private final ExecutorService packageExecutor = Executors.newSingleThreadExecutor();
     private final ActivityResultLauncher<Intent> libraryImportLauncher =
             registerForActivityResult(
@@ -76,6 +83,12 @@ public class QuestionBankActivity extends AppCompatActivity {
     private ScrollView scrollView;
     private LinearLayout cardsContainer;
     private EditText bankSearch;
+    private TextView pageTitle, manageButton, importButton, currentTitle, practiceButton;
+    private TextView batchSelection, batchMove, batchNew;
+    private ImageButton backButton, clearSearchButton;
+    private LinearLayout currentCard, batchBar;
+    private boolean managing;
+    private String searchOnRestore = "";
     private QuestionBankGroups bankGroups = new QuestionBankGroups();
     private String selectedQuestionBankId;
     private View draggingRow;
@@ -98,7 +111,28 @@ public class QuestionBankActivity extends AppCompatActivity {
             selectedQuestionBankId = getSharedPreferences(MainActivity.PREF_NAME, MODE_PRIVATE)
                     .getString(MainActivity.KEY_SELECTED_BANK, null);
         }
+        if (savedInstanceState != null) {
+            managing = savedInstanceState.getBoolean("manage_banks");
+            searchOnRestore = savedInstanceState.getString("bank_search", "");
+            selectedQuestionBankId = savedInstanceState.getString("active_bank", selectedQuestionBankId);
+            ArrayList<String> checked = savedInstanceState.getStringArrayList("checked_banks");
+            if (checked != null) checkedBankIds.addAll(checked);
+        }
         buildLayout();
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                if (managing) setManaging(false);
+                else finish();
+            }
+        });
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("manage_banks", managing);
+        state.putString("bank_search", bankSearch.getText().toString());
+        state.putString("active_bank", selectedQuestionBankId);
+        state.putStringArrayList("checked_banks", new ArrayList<>(checkedBankIds));
     }
 
     @Override
@@ -109,115 +143,243 @@ public class QuestionBankActivity extends AppCompatActivity {
     }
 
     private void buildLayout() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(24), dp(56), dp(24), dp(20));
+        LinearLayout root = column();
+        root.setBackgroundColor(getColor(R.color.brand_surface));
+        root.setFocusableInTouchMode(true);
         setContentView(root);
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        androidx.core.view.WindowCompat.getInsetsController(getWindow(), root)
+                .setAppearanceLightNavigationBars(true);
 
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(header, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        ));
+        LinearLayout header = line();
+        header.setPadding(dp(10), 0, dp(12), 0);
+        root.addView(header, new LinearLayout.LayoutParams(-1, dp(60)));
+        backButton = iconButton(R.drawable.ic_bank_back, "返回", R.color.brand_ink);
+        backButton.setOnClickListener(view -> {
+            if (managing) setManaging(false);
+            else finish();
+        });
+        header.addView(backButton, new LinearLayout.LayoutParams(dp(44), dp(48)));
+        pageTitle = label("总题库", 23, R.color.brand_ink, true);
+        ViewCompat.setAccessibilityHeading(pageTitle, true);
+        header.addView(pageTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        manageButton = textAction("管理", false);
+        manageButton.setOnClickListener(view -> setManaging(!managing));
+        header.addView(manageButton, new LinearLayout.LayoutParams(-2, dp(48)));
 
-        TextView title = new TextView(this);
-        title.setText("总题库");
-        title.setTextColor(getColor(R.color.brand_ink));
-        title.setTextSize(24);
-        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
-        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        MaterialButton manage = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        manage.setText("管理");
-        manage.setOnClickListener(view -> showGroupBankPicker());
-        header.addView(manage);
-
-        LinearLayout importToolbar = new LinearLayout(this);
-        importToolbar.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams toolbarParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        toolbarParams.topMargin = dp(14);
-        root.addView(importToolbar, toolbarParams);
-
-        MaterialButton jsonImportButton = new MaterialButton(this);
-        jsonImportButton.setText("＋ 导入题库");
-        jsonImportButton.setTextSize(14);
-        jsonImportButton.setTextColor(getColor(R.color.brand_primary));
-        jsonImportButton.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.brand_card)));
-        jsonImportButton.setStrokeColor(ColorStateList.valueOf(getColor(R.color.brand_primary)));
-        jsonImportButton.setStrokeWidth(dp(1));
-        jsonImportButton.setOnClickListener(view -> libraryImportLauncher.launch(
-                new Intent(this, ImportQuestionBankActivity.class)
-        ));
-        LinearLayout.LayoutParams importButtonParams = new LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                1f
-        );
-        importButtonParams.rightMargin = dp(8);
-        importToolbar.addView(jsonImportButton, importButtonParams);
-
-        MaterialButton zipImportButton = new MaterialButton(this);
-        zipImportButton.setText("下载库导入");
-        zipImportButton.setTextSize(14);
-        zipImportButton.setOnClickListener(view -> openDownloadLibraryForImport());
-        importToolbar.addView(zipImportButton, new LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                1f
-        ));
-
-        TextView hint = new TextView(this);
-        hint.setText("导入已有 JSON / ZIP 题库，不调用 AI。点击卡片切换；左滑可编辑、导出或删除；长按拖动排序。");
-        hint.setTextColor(getColor(R.color.brand_text_secondary));
-        hint.setTextSize(14);
-        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        hintParams.topMargin = dp(10);
-        root.addView(hint, hintParams);
-
+        LinearLayout toolbar = line();
+        toolbar.setPadding(dp(18), 0, dp(18), dp(9));
+        root.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout searchBox = line();
+        searchBox.setBackground(panel(R.color.brand_card, R.color.brand_border, 12));
+        searchBox.setPadding(dp(10), 0, dp(4), 0);
+        toolbar.addView(searchBox, new LinearLayout.LayoutParams(0, -2, 1f));
+        searchBox.addView(iconView(R.drawable.ic_editor_search, R.color.brand_text_secondary, 18));
         bankSearch = new EditText(this);
         bankSearch.setSingleLine(true);
-        bankSearch.setHint("搜索题库名称");
-        bankSearch.setTextSize(16);
-        root.addView(bankSearch, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.setFocusableInTouchMode(true);
-        root.requestFocus();
+        bankSearch.setSaveEnabled(false);
+        bankSearch.setHint("搜索题库");
+        bankSearch.setTextSize(14);
+        bankSearch.setTextColor(getColor(R.color.brand_ink));
+        bankSearch.setHintTextColor(getColor(R.color.brand_text_secondary));
+        bankSearch.setBackgroundColor(Color.TRANSPARENT);
+        bankSearch.setPadding(dp(7), 0, 0, 0);
+        bankSearch.setMinHeight(dp(48));
+        bankSearch.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        bankSearch.setOnEditorActionListener((view, action, event) -> {
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+            hideKeyboard();
+            return true;
+        });
+        searchBox.addView(bankSearch, new LinearLayout.LayoutParams(0, -2, 1f));
+        clearSearchButton = iconButton(R.drawable.ic_bank_close, "清空搜索", R.color.brand_text_secondary);
+        clearSearchButton.setOnClickListener(view -> bankSearch.setText(""));
+        searchBox.addView(clearSearchButton, new LinearLayout.LayoutParams(dp(44), dp(48)));
+
+        importButton = textAction("导入题库", true);
+        importButton.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_bank_add, 0, 0, 0);
+        importButton.setCompoundDrawableTintList(ColorStateList.valueOf(Color.WHITE));
+        importButton.setCompoundDrawablePadding(dp(3));
+        LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(-2, dp(48));
+        importParams.setMarginStart(dp(8));
+        toolbar.addView(importButton, importParams);
+        importButton.setOnClickListener(view -> new AlertDialog.Builder(this)
+                .setTitle("导入题库")
+                .setItems(new String[]{"选择 JSON / ZIP", "从下载库导入"}, (dialog, which) -> {
+                    if (which == 0) libraryImportLauncher.launch(new Intent(this, ImportQuestionBankActivity.class));
+                    else openDownloadLibraryForImport();
+                }).setNegativeButton(android.R.string.cancel, null).show());
+
+        currentCard = line();
+        currentCard.setPadding(dp(11), dp(7), dp(7), dp(7));
+        currentCard.setBackground(panel(R.color.brand_primary_soft, R.color.brand_primary_border, 14));
+        LinearLayout.LayoutParams currentParams = new LinearLayout.LayoutParams(-1, -2);
+        currentParams.setMargins(dp(18), dp(1), dp(18), dp(4));
+        root.addView(currentCard, currentParams);
+        currentCard.addView(tile(R.drawable.ic_bank_play, R.color.brand_primary, 36));
+        LinearLayout currentCopy = column();
+        currentCopy.setPaddingRelative(dp(9), 0, dp(3), 0);
+        currentCopy.addView(label("当前题库", 11, R.color.brand_primary_dark, true));
+        currentTitle = label("", 13, R.color.brand_ink, true);
+        currentTitle.setMaxLines(2);
+        currentTitle.setEllipsize(TextUtils.TruncateAt.END);
+        currentCopy.addView(currentTitle);
+        currentCard.addView(currentCopy, new LinearLayout.LayoutParams(0, -2, 1f));
+        practiceButton = textAction("继续练习", false);
+        practiceButton.setTextSize(12);
+        practiceButton.setOnClickListener(view -> {
+            hideKeyboard();
+            startActivity(new Intent(this, QuizActivity.class)
+                    .putExtra(QuizActivity.EXTRA_MODE, QuizActivity.MODE_DAILY)
+                    .putExtra(QuizActivity.EXTRA_QUESTION_BANK, selectedQuestionBankId));
+        });
+        currentCard.addView(practiceButton, new LinearLayout.LayoutParams(-2, dp(46)));
 
         scrollView = new ScrollView(this);
-        scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
-        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-        );
-        scrollParams.topMargin = dp(16);
-        root.addView(scrollView, scrollParams);
+        scrollView.setClipToPadding(false);
+        root.addView(scrollView, new LinearLayout.LayoutParams(-1, 0, 1f));
+        cardsContainer = column();
+        cardsContainer.setPadding(dp(18), 0, dp(18), dp(13));
+        scrollView.addView(cardsContainer, new ScrollView.LayoutParams(-1, -2));
 
-        cardsContainer = new LinearLayout(this);
-        cardsContainer.setOrientation(LinearLayout.VERTICAL);
-        scrollView.addView(cardsContainer, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        ));
+        batchBar = column();
+        batchBar.setPadding(dp(18), 0, dp(18), dp(8));
+        batchBar.setBackgroundColor(getColor(R.color.brand_card));
+        root.addView(batchBar, new LinearLayout.LayoutParams(-1, -2));
+        addDivider(batchBar);
+        batchSelection = label("", 12, R.color.brand_ink, true);
+        batchSelection.setPadding(0, dp(6), 0, dp(6));
+        batchBar.addView(batchSelection);
+        LinearLayout batchActions = line();
+        batchBar.addView(batchActions, new LinearLayout.LayoutParams(-1, -2));
+        batchMove = textAction("移动到分组", false);
+        batchMove.setBackground(ripple(panel(R.color.brand_card, R.color.brand_primary_border, 11), 11));
+        batchMove.setOnClickListener(view -> { hideKeyboard(); showGroupDestination(new ArrayList<>(checkedBankIds)); });
+        LinearLayout.LayoutParams moveParams = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        moveParams.setMarginEnd(dp(8));
+        batchActions.addView(batchMove, moveParams);
+        batchNew = textAction("新建分组", true);
+        batchNew.setOnClickListener(view -> { hideKeyboard(); showGroupNameDialog(null, new ArrayList<>(checkedBankIds)); });
+        batchActions.addView(batchNew, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        updateBatchActions();
+
+        root.requestFocus();
+        bankSearch.setText(searchOnRestore);
         bankSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                scrollView.scrollTo(0, 0);
                 renderBankList();
             }
             @Override public void afterTextChanged(Editable s) {}
         });
     }
 
+    private void hideKeyboard() {
+        android.view.inputmethod.InputMethodManager manager =
+                (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (manager != null) manager.hideSoftInputFromWindow(bankSearch.getWindowToken(), 0);
+        bankSearch.clearFocus();
+    }
+
+    private void setManaging(boolean value) {
+        if (managing == value) return;
+        hideKeyboard();
+        managing = value;
+        checkedBankIds.clear();
+        if (bankSearch.length() > 0) bankSearch.setText("");
+        else renderBankList();
+        scrollView.scrollTo(0, 0);
+    }
+
+    private void updateBatchActions() {
+        boolean enabled = !checkedBankIds.isEmpty();
+        batchSelection.setText("已选 " + checkedBankIds.size() + " 个题库");
+        batchMove.setEnabled(enabled);
+        batchNew.setEnabled(enabled);
+        batchMove.setAlpha(enabled ? 1f : .55f);
+        batchNew.setAlpha(enabled ? 1f : .55f);
+    }
+
+    private LinearLayout column() {
+        LinearLayout view = new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);
+        return view;
+    }
+
+    private LinearLayout line() {
+        LinearLayout view = new LinearLayout(this);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        return view;
+    }
+
+    private TextView label(CharSequence value, int size, @ColorRes int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(getColor(color));
+        if (bold) view.setTypeface(view.getTypeface(), android.graphics.Typeface.BOLD);
+        return view;
+    }
+
+    private GradientDrawable panel(@ColorRes int color, @ColorRes int border, int radius) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(getColor(color));
+        bg.setCornerRadius(dp(radius));
+        if (border != 0) bg.setStroke(dp(1), getColor(border));
+        return bg;
+    }
+
+    private ImageView iconView(@DrawableRes int drawable, @ColorRes int color, int size) {
+        ImageView image = new ImageView(this);
+        image.setImageResource(drawable);
+        image.setImageTintList(ColorStateList.valueOf(getColor(color)));
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        image.setLayoutParams(new LinearLayout.LayoutParams(dp(size), dp(size)));
+        return image;
+    }
+
+    private ImageButton iconButton(@DrawableRes int drawable, String description, @ColorRes int color) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(drawable);
+        button.setImageTintList(ColorStateList.valueOf(getColor(color)));
+        button.setContentDescription(description);
+        button.setScaleType(ImageView.ScaleType.CENTER);
+        button.setPadding(0, 0, 0, 0);
+        button.setBackground(ripple(null, 11));
+        return button;
+    }
+
+    private FrameLayout tile(@DrawableRes int drawable, @ColorRes int color, int size) {
+        FrameLayout tile = new FrameLayout(this);
+        tile.setBackground(panel(color == R.color.brand_text_secondary
+                ? R.color.brand_card_hover : R.color.brand_primary_soft, 0, 8));
+        tile.setLayoutParams(new LinearLayout.LayoutParams(dp(size), dp(size)));
+        tile.addView(iconView(drawable, color, 18), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        return tile;
+    }
+
+    private android.graphics.drawable.RippleDrawable ripple(android.graphics.drawable.Drawable bg, int radius) {
+        return new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(0x152563eb), bg, panel(R.color.brand_card, 0, radius));
+    }
+
+    private TextView textAction(String value, boolean primary) {
+        TextView view = label(value, 14, primary ? android.R.color.white : R.color.brand_primary_dark, true);
+        view.setBackground(ripple(primary ? panel(R.color.brand_primary, 0, 11) : null, 11));
+        view.setGravity(Gravity.CENTER);
+        view.setMinHeight(dp(44));
+        view.setPaddingRelative(dp(10), 0, dp(10), 0);
+        ViewCompat.setAccessibilityDelegate(view, new AccessibilityDelegateCompat() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfoCompat info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(android.widget.Button.class.getName());
+            }
+        });
+        return view;
+    }
+
     private void renderCards() {
-        bankDetails.clear();
         currentBanks.clear();
         currentBanks.addAll(QuestionRepository.getQuestionBanks(this));
         QuestionRepository.QuestionBank selectedBank =
@@ -227,7 +389,9 @@ public class QuestionBankActivity extends AppCompatActivity {
 
         bankGroups = QuestionBankGroups.decode(getSharedPreferences("question_repository", MODE_PRIVATE)
                 .getString(QuestionBankGroups.PREF_KEY, "{}"));
-        if (bankGroups.retainBanks(getBankIds(currentBanks))) saveGroups();
+        List<String> ids = getBankIds(currentBanks);
+        if (bankGroups.retainBanks(ids)) saveGroups();
+        checkedBankIds.retainAll(ids);
         renderBankList();
     }
 
@@ -243,111 +407,203 @@ public class QuestionBankActivity extends AppCompatActivity {
     }
 
     private void renderBankList() {
-        cardsContainer.removeAllViews();
         String query = bankSearch.getText().toString().trim();
+        pageTitle.setText(managing ? "管理题库" : "总题库");
+        manageButton.setText(managing ? "完成" : "管理");
+        backButton.setImageResource(managing ? R.drawable.ic_bank_close : R.drawable.ic_bank_back);
+        backButton.setContentDescription(managing ? "退出管理" : "返回");
+        importButton.setVisibility(managing ? View.GONE : View.VISIBLE);
+        clearSearchButton.setVisibility(bankSearch.length() == 0 ? View.GONE : View.VISIBLE);
+        currentCard.setVisibility(managing || !query.isEmpty() ? View.GONE : View.VISIBLE);
+        batchBar.setVisibility(managing ? View.VISIBLE : View.GONE);
+        getWindow().setNavigationBarColor(getColor(managing ? R.color.brand_card : R.color.brand_surface));
+        updateBatchActions();
+        cardsContainer.removeAllViews();
+
+        QuestionRepository.QuestionBank active = null;
+        Map<String, List<QuestionRepository.QuestionBank>> members = new HashMap<>();
+        List<QuestionRepository.QuestionBank> ungrouped = new ArrayList<>();
+        List<QuestionRepository.QuestionBank> hits = new ArrayList<>();
+        for (QuestionRepository.QuestionBank bank : currentBanks) {
+            if (bank.getId().equals(selectedQuestionBankId)) active = bank;
+            QuestionBankGroups.Group group = bankGroups.groupOf(bank.getId());
+            if (group == null) ungrouped.add(bank);
+            else members.computeIfAbsent(group.id, id -> new ArrayList<>()).add(bank);
+            if (!query.isEmpty() && QuestionBankGroups.matches(bank.getDisplayName(), query)) hits.add(bank);
+        }
+        if (active != null && currentCard.getVisibility() == View.VISIBLE) {
+            currentTitle.setText(active.getDisplayName());
+            boolean resumes = new GeneralSettingsStore(this).shouldResumeDailyPractice()
+                    && new ProgressStore(this).hasDailySessionInProgress(active.getId());
+            practiceButton.setText(resumes ? "继续练习" : "开始练习");
+            practiceButton.setEnabled(active.getQuestionCount() > 0);
+        }
         if (!query.isEmpty()) {
-            for (QuestionRepository.QuestionBank bank : currentBanks) {
-                if (QuestionBankGroups.matches(bank.getDisplayName(), query)) {
-                    cardsContainer.addView(createBankRow(bank));
-                }
-            }
-            if (cardsContainer.getChildCount() == 0) addListLabel(cardsContainer, "没有匹配的题库");
+            addSectionHeading("搜索结果", hits.size() + " 个题库");
+            addBanks(cardsContainer, hits, "没有匹配的题库");
             return;
         }
 
-        for (QuestionBankGroups.Group group : bankGroups.all()) {
-            List<QuestionRepository.QuestionBank> members = new ArrayList<>();
-            String current = null;
-            for (QuestionRepository.QuestionBank bank : currentBanks) {
-                if (bankGroups.groupOf(bank.getId()) != group) continue;
-                members.add(bank);
-                if (bank.getId().equals(selectedQuestionBankId)) current = bank.getDisplayName();
+        List<QuestionBankGroups.Group> groups = bankGroups.all();
+        if (managing) {
+            TextView guide = label("勾选题库后可新建分组或移到现有分组。", 12, R.color.brand_primary_dark, false);
+            guide.setPadding(dp(11), dp(8), dp(11), dp(8));
+            guide.setBackground(panel(R.color.brand_primary_soft, 0, 10));
+            cardsContainer.addView(guide, new LinearLayout.LayoutParams(-1, -2));
+            for (QuestionBankGroups.Group group : groups) {
+                List<QuestionRepository.QuestionBank> banks = members.get(group.id);
+                if (banks == null || banks.isEmpty()) continue;
+                addSectionHeading(group.name, banks.size() + " 个题库");
+                addBanks(cardsContainer, banks, null);
             }
-            LinearLayout header = new LinearLayout(this);
-            header.setGravity(Gravity.CENTER_VERTICAL);
-            MaterialButton toggle = new MaterialButton(this, null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle);
-            String label = group.name + " · " + members.size() + " 个题库";
-            if (!group.expanded && current != null) label += "\n当前：" + current;
-            toggle.setText((group.expanded ? "▾  " : "▸  ") + label);
-            toggle.setContentDescription((group.expanded ? "折叠 " : "展开 ") + label);
-            toggle.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            toggle.setOnClickListener(view -> {
-                group.expanded = !group.expanded;
-                saveGroups();
-                renderBankList();
-            });
-            header.addView(toggle, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            MaterialButton menu = new MaterialButton(this, null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle);
-            menu.setText("⋯");
-            menu.setContentDescription("管理分组：" + group.name);
-            menu.setMinWidth(dp(48));
-            menu.setMinimumWidth(dp(48));
-            menu.setPadding(0, 0, 0, 0);
-            menu.setOnClickListener(view -> showGroupMenu(group));
-            header.addView(menu, new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
-            cardsContainer.addView(header);
-            if (group.expanded) {
-                LinearLayout section = addBankSection();
-                if (members.isEmpty()) addListLabel(section, "此分组没有题库");
-                for (QuestionRepository.QuestionBank bank : members) section.addView(createBankRow(bank));
+        } else if (!groups.isEmpty()) {
+            addSectionHeading("分组", groups.size() + " 组");
+            for (QuestionBankGroups.Group group : groups) {
+                List<QuestionRepository.QuestionBank> banks = members.getOrDefault(group.id, java.util.Collections.emptyList());
+                addGroup(group, banks);
             }
         }
-        if (!bankGroups.all().isEmpty()) addListLabel(cardsContainer, "未分组");
-        LinearLayout ungrouped = bankGroups.all().isEmpty() ? cardsContainer : addBankSection();
-        for (QuestionRepository.QuestionBank bank : currentBanks) {
-            if (bankGroups.groupOf(bank.getId()) == null) ungrouped.addView(createBankRow(bank));
+
+        addSectionHeading("未分组", ungrouped.size() + " 个题库");
+        addBanks(cardsContainer, ungrouped, "没有未分组的题库");
+        if (!managing) {
+            TextView guide = label("左滑可编辑、导出或删除 · 长按在当前组内排序", 11,
+                    R.color.brand_text_secondary, false);
+            guide.setPadding(dp(4), dp(12), dp(4), 0);
+            cardsContainer.addView(guide, new LinearLayout.LayoutParams(-1, -2));
         }
-        if (ungrouped.getChildCount() == 0) addListLabel(ungrouped, "没有未分组的题库");
     }
 
-    private LinearLayout addBankSection() {
-        LinearLayout section = new LinearLayout(this);
-        section.setOrientation(LinearLayout.VERTICAL);
-        cardsContainer.addView(section);
-        return section;
+    private void addGroup(QuestionBankGroups.Group group, List<QuestionRepository.QuestionBank> banks) {
+        LinearLayout box = column();
+        box.setBackground(panel(R.color.brand_card, group.expanded
+                ? R.color.brand_primary_border : R.color.brand_border, 14));
+        box.setClipToOutline(true);
+        LinearLayout.LayoutParams boxParams = new LinearLayout.LayoutParams(-1, -2);
+        boxParams.bottomMargin = dp(7);
+        cardsContainer.addView(box, boxParams);
+        LinearLayout header = line();
+        header.setPaddingRelative(dp(1), dp(1), dp(1), 0);
+        if (group.expanded) header.setBackground(panel(R.color.brand_primary_soft, 0, 0));
+        box.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout toggle = line();
+        toggle.setMinimumHeight(dp(56));
+        toggle.setPaddingRelative(dp(10), dp(7), dp(4), dp(7));
+        toggle.setBackground(ripple(null, 12));
+        FrameLayout folderTile = tile(R.drawable.ic_general_folder, R.color.brand_primary, 34);
+        if (group.expanded) folderTile.setBackground(panel(R.color.brand_primary_border, 0, 8));
+        toggle.addView(folderTile);
+        LinearLayout copy = column();
+        copy.setPaddingRelative(dp(9), 0, dp(3), 0);
+        TextView name = label(group.name, 14, R.color.brand_ink, true);
+        name.setSingleLine();
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        copy.addView(name);
+        String count = banks.size() + " 个题库";
+        copy.addView(label(count, 11, R.color.brand_text_secondary, false));
+        toggle.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView arrow = iconView(R.drawable.ic_bank_chevron, R.color.brand_text_secondary, 17);
+        if (group.expanded) arrow.setRotation(90);
+        toggle.addView(arrow);
+        toggle.setContentDescription((group.expanded ? "折叠 " : "展开 ") + group.name + "，" + count);
+        toggle.setFocusable(true);
+        toggle.setOnClickListener(view -> {
+            group.expanded = !group.expanded;
+            saveGroups();
+            renderBankList();
+        });
+        header.addView(toggle, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageButton more = iconButton(R.drawable.ic_bank_more, "管理分组：" + group.name,
+                R.color.brand_text_secondary);
+        more.setOnClickListener(view -> showGroupMenu(group));
+        header.addView(more, new LinearLayout.LayoutParams(dp(44), dp(48)));
+        if (group.expanded) {
+            LinearLayout gutter = column();
+            gutter.setPaddingRelative(dp(11), 0, dp(1), dp(1));
+            box.addView(gutter, new LinearLayout.LayoutParams(-1, -2));
+            addBanks(gutter, banks, "此分组没有题库");
+        }
     }
 
-    private void addListLabel(LinearLayout section, String text) {
-        TextView label = new TextView(this);
-        label.setText(text);
-        label.setTextColor(getColor(R.color.brand_text_secondary));
-        label.setPadding(dp(4), dp(10), dp(4), dp(10));
-        section.addView(label);
+    private void addSectionHeading(String title, String detail) {
+        LinearLayout heading = line();
+        heading.setPadding(dp(2), dp(12), dp(2), dp(6));
+        TextView name = label(title, 15, R.color.brand_ink, true);
+        ViewCompat.setAccessibilityHeading(name, true);
+        heading.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+        heading.addView(label(detail, 11, R.color.brand_text_secondary, false));
+        cardsContainer.addView(heading, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private void showGroupBankPicker() {
-        List<QuestionRepository.QuestionBank> candidates = new ArrayList<>(currentBanks);
-        String[] labels = new String[candidates.size()];
-        boolean[] checked = new boolean[candidates.size()];
-        for (int i = 0; i < candidates.size(); i++) {
-            QuestionRepository.QuestionBank bank = candidates.get(i);
+    private void addBanks(LinearLayout parent, List<QuestionRepository.QuestionBank> banks, String empty) {
+        LinearLayout section = column();
+        if (parent == cardsContainer) {
+            section.setBackground(panel(R.color.brand_card, R.color.brand_border, 14));
+            section.setPadding(dp(1), dp(1), dp(1), dp(1));
+            section.setClipToOutline(true);
+        }
+        parent.addView(section, new LinearLayout.LayoutParams(-1, -2));
+        if (banks.isEmpty() && empty != null) {
+            TextView label = label(empty, 13, R.color.brand_text_secondary, false);
+            label.setPadding(dp(12), dp(12), dp(12), dp(12));
+            section.addView(label);
+        }
+        for (int i = 0; i < banks.size(); i++) {
+            QuestionRepository.QuestionBank bank = banks.get(i);
+            boolean last = i == banks.size() - 1;
+            section.addView(managing ? createSelectionRow(bank, last) : createBankRow(bank, last));
+        }
+    }
+
+    private void addDivider(LinearLayout parent) {
+        View rule = new View(this);
+        rule.setBackgroundColor(getColor(R.color.brand_border_light));
+        parent.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));
+    }
+
+    private View createSelectionRow(QuestionRepository.QuestionBank bank, boolean last) {
+        LinearLayout stack = column();
+        LinearLayout row = line();
+        row.setMinimumHeight(dp(50));
+        row.setPaddingRelative(dp(10), dp(4), dp(9), dp(4));
+        row.setBackground(ripple(panel(R.color.brand_card, 0, 0), 0));
+        androidx.appcompat.widget.AppCompatCheckBox check = new androidx.appcompat.widget.AppCompatCheckBox(this);
+        check.setButtonTintList(new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{getColor(R.color.brand_primary), getColor(R.color.brand_text_secondary)}));
+        check.setContentDescription("选择 " + bank.getDisplayName());
+        check.setChecked(checkedBankIds.contains(bank.getId()));
+        check.setOnCheckedChangeListener((button, selected) -> {
+            if (selected) checkedBankIds.add(bank.getId());
+            else checkedBankIds.remove(bank.getId());
+            updateBatchActions();
+        });
+        row.addView(check, new LinearLayout.LayoutParams(dp(38), dp(44)));
+        row.addView(bankCopy(bank, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.setOnClickListener(view -> check.setChecked(!check.isChecked()));
+        stack.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        if (!last) addDivider(stack);
+        return stack;
+    }
+
+    private LinearLayout bankCopy(QuestionRepository.QuestionBank bank, boolean active) {
+        LinearLayout copy = column();
+        TextView name = label(bank.getDisplayName(), 13,
+                active ? R.color.brand_primary_dark : R.color.brand_ink, true);
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        copy.addView(name);
+        String detail = bank.getQuestionCount() + " 题";
+        if (bankSearch.length() > 0 && !bankSearch.getText().toString().trim().isEmpty()) {
             QuestionBankGroups.Group group = bankGroups.groupOf(bank.getId());
-            labels[i] = bank.getDisplayName() + (group == null ? "" : " · " + group.name);
+            detail += " · 分组：" + (group == null ? "未分组" : group.name);
         }
-        AlertDialog picker = new AlertDialog.Builder(this)
-                .setTitle("选择要分组的题库")
-                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
-                    checked[which] = isChecked;
-                    boolean any = false;
-                    for (boolean selected : checked) any |= selected;
-                    ((AlertDialog) dialog).getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(any);
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton("下一步", (dialog, which) -> {
-                    List<String> ids = new ArrayList<>();
-                    for (int i = 0; i < checked.length; i++) {
-                        if (checked[i]) ids.add(candidates.get(i).getId());
-                    }
-                    if (!ids.isEmpty()) showGroupDestination(ids);
-                })
-                .show();
-        picker.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        copy.addView(label(detail, 11, R.color.brand_text_secondary, false));
+        return copy;
     }
 
     private void showGroupDestination(List<String> ids) {
+        if (ids.isEmpty()) return;
         List<QuestionBankGroups.Group> choices = bankGroups.all();
         String[] labels = new String[choices.size() + 2];
         labels[0] = "＋ 新建分组";
@@ -359,6 +615,7 @@ public class QuestionBankActivity extends AppCompatActivity {
                     if (index == 0) showGroupNameDialog(null, ids);
                     else {
                         bankGroups.move(ids, index == 1 ? null : choices.get(index - 2));
+                        checkedBankIds.clear();
                         saveGroups();
                         renderBankList();
                     }
@@ -386,6 +643,7 @@ public class QuestionBankActivity extends AppCompatActivity {
     }
 
     private void showGroupNameDialog(QuestionBankGroups.Group group, List<String> ids) {
+        if (group == null && (ids == null || ids.isEmpty())) return;
         EditText input = new EditText(this);
         input.setHint("分组名称");
         input.setSingleLine(true);
@@ -411,8 +669,10 @@ public class QuestionBankActivity extends AppCompatActivity {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
                 String name = input.getText().toString();
-                if (group == null) bankGroups.move(ids, bankGroups.create(name));
-                else bankGroups.rename(group, name);
+                if (group == null) {
+                    bankGroups.move(ids, bankGroups.create(name));
+                    checkedBankIds.clear();
+                } else bankGroups.rename(group, name);
                 saveGroups();
                 dialog.dismiss();
                 renderBankList();
@@ -422,135 +682,63 @@ public class QuestionBankActivity extends AppCompatActivity {
         });
     }
 
-    private View createBankRow(QuestionRepository.QuestionBank bank) {
+    private View createBankRow(QuestionRepository.QuestionBank bank, boolean last) {
         FrameLayout row = new FrameLayout(this);
         row.setTag(bank);
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        rowParams.bottomMargin = dp(12);
-        row.setLayoutParams(rowParams);
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        FrameLayout.LayoutParams actionsParams = new FrameLayout.LayoutParams(dp(216), dp(1));
-        actionsParams.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-        row.addView(actions, actionsParams);
-
-        TextView editView = new TextView(this);
-        editView.setText("编辑");
-        editView.setTextColor(Color.WHITE);
-        editView.setTextSize(16);
-        editView.setGravity(Gravity.CENTER);
-        editView.setTypeface(editView.getTypeface(), android.graphics.Typeface.BOLD);
-        GradientDrawable editBackground = new GradientDrawable();
-        editBackground.setColor(getColor(R.color.brand_primary));
-        editView.setBackground(editBackground);
-        actions.addView(editView, new LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.MATCH_PARENT));
-
-        TextView exportView = new TextView(this);
-        exportView.setText("导出");
-        exportView.setTextColor(Color.WHITE);
-        exportView.setTextSize(16);
-        exportView.setGravity(Gravity.CENTER);
-        exportView.setTypeface(exportView.getTypeface(), android.graphics.Typeface.BOLD);
-        GradientDrawable exportBackground = new GradientDrawable();
-        exportBackground.setColor(getColor(R.color.brand_success));
-        exportView.setBackground(exportBackground);
-        actions.addView(exportView, new LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.MATCH_PARENT));
-
-        TextView deleteView = new TextView(this);
-        deleteView.setText("删除");
-        deleteView.setTextColor(Color.WHITE);
-        deleteView.setTextSize(16);
-        deleteView.setGravity(Gravity.CENTER);
-        deleteView.setTypeface(deleteView.getTypeface(), android.graphics.Typeface.BOLD);
-        GradientDrawable deleteBackground = new GradientDrawable();
-        deleteBackground.setColor(getColor(R.color.brand_error));
-        float radius = dp(8);
-        deleteBackground.setCornerRadii(new float[]{0, 0, radius, radius, radius, radius, 0, 0});
-        deleteView.setBackground(deleteBackground);
-        actions.addView(deleteView, new LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.MATCH_PARENT));
+        row.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout actions = line();
+        FrameLayout.LayoutParams controls = new FrameLayout.LayoutParams(dp(216), -1, Gravity.END);
+        row.addView(actions, controls);
+        actions.setVisibility(View.INVISIBLE);
+        addSwipeAction(actions, "编辑", R.color.brand_primary, () -> editBank(bank));
+        addSwipeAction(actions, "导出", R.color.brand_primary_dark, () -> startAutomaticExport(bank));
+        addSwipeAction(actions, "删除", R.color.brand_error_dark, () -> confirmDelete(bank));
 
         MaterialCardView card = new MaterialCardView(this);
-        card.setCardBackgroundColor(getColor(R.color.brand_card));
-        card.setRadius(dp(8));
-        card.setCardElevation(dp(2));
+        boolean active = bank.getId().equals(selectedQuestionBankId);
+        card.setCardBackgroundColor(getColor(active ? R.color.brand_primary_soft : R.color.brand_card));
+        card.setRadius(0);
+        card.setCardElevation(0);
         card.setUseCompatPadding(false);
-        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        row.addView(card, cardParams);
+        card.setOnClickListener(view -> selectBank(bank));
+        row.addView(card, new FrameLayout.LayoutParams(-1, -2));
 
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.HORIZONTAL);
-        content.setGravity(Gravity.CENTER_VERTICAL);
-        content.setPadding(dp(16), dp(14), dp(16), dp(14));
-        card.addView(content);
-
-        LinearLayout textBox = new LinearLayout(this);
-        textBox.setOrientation(LinearLayout.VERTICAL);
-        content.addView(textBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView name = new TextView(this);
-        name.setText(bank.getDisplayName() + (bank.getId().equals(selectedQuestionBankId) ? "  ✓" : ""));
-        name.setTextColor(getColor(R.color.brand_ink));
-        name.setTextSize(17);
-        name.setTypeface(name.getTypeface(), android.graphics.Typeface.BOLD);
-        textBox.addView(name);
-
-        TextView detail = new TextView(this);
-        QuestionBankGroups.Group group = bankGroups.groupOf(bank.getId());
-        String groupLabel = !bankSearch.getText().toString().trim().isEmpty()
-                ? "分组：" + (group == null ? "未分组" : group.name) + "\n" : "";
-        detail.setText(groupLabel + bankDetails.computeIfAbsent(bank.getId(), id -> buildBankDetail(bank)));
-        detail.setTextColor(getColor(R.color.brand_text_secondary));
-        detail.setTextSize(14);
-        detail.setPadding(0, dp(6), 0, 0);
-        textBox.addView(detail);
-
-        row.post(() -> syncActionHeight(row, card, actions));
-        bindCardGestures(row, card, bank);
-        editView.setOnClickListener(view -> editBank(bank));
-        exportView.setOnClickListener(view -> startAutomaticExport(bank));
-        deleteView.setOnClickListener(view -> confirmDelete(bank));
+        LinearLayout stack = column();
+        LinearLayout content = line();
+        content.setMinimumHeight(dp(49));
+        content.setPaddingRelative(dp(10), dp(5), dp(9), dp(5));
+        FrameLayout tile = tile(R.drawable.ic_bank_file, R.color.brand_text_secondary, 29);
+        LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(dp(29), dp(29));
+        tileParams.setMarginEnd(dp(8));
+        content.addView(tile, tileParams);
+        content.addView(bankCopy(bank, active), new LinearLayout.LayoutParams(0, -2, 1f));
+        if (active) {
+            TextView flag = label("当前", 10, R.color.brand_primary_dark, true);
+            flag.setBackground(panel(R.color.brand_primary_border, 0, 5));
+            flag.setPadding(dp(5), dp(2), dp(5), dp(2));
+            content.addView(flag);
+        } else {
+            content.addView(iconView(R.drawable.ic_bank_chevron, R.color.brand_text_secondary, 15));
+        }
+        stack.addView(content, new LinearLayout.LayoutParams(-1, -2));
+        if (!last) addDivider(stack);
+        card.addView(stack, new FrameLayout.LayoutParams(-1, -2));
+        bindCardGestures(row, card, actions);
+        ViewCompat.addAccessibilityAction(card, "编辑题库", (view, args) -> { editBank(bank); return true; });
+        ViewCompat.addAccessibilityAction(card, "导出题库", (view, args) -> { startAutomaticExport(bank); return true; });
+        ViewCompat.addAccessibilityAction(card, "删除题库", (view, args) -> { confirmDelete(bank); return true; });
         return row;
     }
 
-    private void syncActionHeight(FrameLayout row, View card, View actions) {
-        int cardHeight = card.getHeight();
-        if (cardHeight <= 0) {
-            return;
-        }
-        ViewGroup.LayoutParams rowParams = row.getLayoutParams();
-        rowParams.height = cardHeight;
-        row.setLayoutParams(rowParams);
-
-        FrameLayout.LayoutParams actionParams = (FrameLayout.LayoutParams) actions.getLayoutParams();
-        actionParams.height = cardHeight;
-        actions.setLayoutParams(actionParams);
+    private void addSwipeAction(LinearLayout parent, String title, @ColorRes int color, Runnable action) {
+        TextView button = label(title, 14, android.R.color.white, true);
+        button.setGravity(Gravity.CENTER);
+        button.setBackgroundColor(getColor(color));
+        button.setOnClickListener(view -> action.run());
+        parent.addView(button, new LinearLayout.LayoutParams(dp(72), -1));
     }
 
-    private String buildBankDetail(QuestionRepository.QuestionBank bank) {
-        String dateText = bank.isImported() && bank.getImportedAt() > 0
-                ? dateFormat.format(new Date(bank.getImportedAt()))
-                : "内置题库";
-        int imageCount;
-        try {
-            imageCount = QuestionImageStore.countReferencedImages(
-                    QuestionRepository.load(this, bank.getId())
-            );
-        } catch (Exception ignored) {
-            imageCount = 0;
-        }
-        return "导入日期：" + dateText
-                + " · 总题数：" + bank.getQuestionCount()
-                + " · 图片：" + imageCount;
-    }
-
-    private void bindCardGestures(FrameLayout row, MaterialCardView card, QuestionRepository.QuestionBank bank) {
+    private void bindCardGestures(FrameLayout row, MaterialCardView card, View actions) {
         int actionWidth = dp(216);
         float[] downX = new float[1];
         float[] downY = new float[1];
@@ -566,6 +754,7 @@ public class QuestionBankActivity extends AppCompatActivity {
         card.setOnTouchListener((view, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    view.animate().cancel();
                     downX[0] = event.getRawX();
                     downY[0] = event.getRawY();
                     startTranslationX[0] = view.getTranslationX();
@@ -587,6 +776,7 @@ public class QuestionBankActivity extends AppCompatActivity {
                             cancelLongPress(startDrag, longPressArmed);
                             float nextTranslation = Math.max(-actionWidth, Math.min(0, startTranslationX[0] + dx));
                             view.setTranslationX(nextTranslation);
+                            actions.setVisibility(nextTranslation < 0 ? View.VISIBLE : View.INVISIBLE);
                             return true;
                         }
                         if (Math.abs(dy) > touchSlop) {
@@ -597,6 +787,7 @@ public class QuestionBankActivity extends AppCompatActivity {
                     if (swiping[0]) {
                         float nextTranslation = Math.max(-actionWidth, Math.min(0, startTranslationX[0] + dx));
                         view.setTranslationX(nextTranslation);
+                        actions.setVisibility(nextTranslation < 0 ? View.VISIBLE : View.INVISIBLE);
                         return true;
                     }
                     return true;
@@ -608,15 +799,18 @@ public class QuestionBankActivity extends AppCompatActivity {
                         return true;
                     }
                     if (swiping[0] || view.getTranslationX() != 0f) {
-                        view.animate()
-                                .translationX(view.getTranslationX() < -actionWidth / 2f ? -actionWidth : 0)
-                                .setDuration(140)
-                                .start();
+                        boolean reveal = view.getTranslationX() < -actionWidth / 2f;
+                        if (reveal) actions.setVisibility(View.VISIBLE);
+                        view.animate().translationX(reveal ? -actionWidth : 0).setDuration(140)
+                                .withEndAction(() -> {
+                                    if (!reveal) actions.setVisibility(View.INVISIBLE);
+                                }).start();
                         return true;
                     }
-                    if (Math.abs(event.getRawX() - downX[0]) < touchSlop
+                    if (event.getActionMasked() == MotionEvent.ACTION_UP
+                            && Math.abs(event.getRawX() - downX[0]) < touchSlop
                             && Math.abs(event.getRawY() - downY[0]) < touchSlop) {
-                        selectBank(bank);
+                        card.performClick();
                     }
                     return true;
                 default:
@@ -705,7 +899,7 @@ public class QuestionBankActivity extends AppCompatActivity {
         if (fromIndex < 0 || targetIndex < 0) {
             return;
         }
-        int shift = row.getHeight() + dp(12);
+        int shift = row.getHeight();
         LinearLayout section = (LinearLayout) row.getParent();
         for (int i = 0; i < section.getChildCount(); i++) {
             View child = section.getChildAt(i);
@@ -764,8 +958,8 @@ public class QuestionBankActivity extends AppCompatActivity {
     private void selectBank(QuestionRepository.QuestionBank bank) {
         selectedQuestionBankId = bank.getId();
         persistSelectedQuestionBankId();
-        Toast.makeText(this, "已选择：" + bank.getDisplayName(), Toast.LENGTH_SHORT).show();
-        finish();
+        hideKeyboard();
+        renderBankList();
     }
 
     private void editBank(QuestionRepository.QuestionBank bank) {
