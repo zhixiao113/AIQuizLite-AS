@@ -1,15 +1,15 @@
 {
   "packageName": "com.example.aiquizlite",
-  "versionCode": 30,
-  "versionName": "1.1.19",
+  "versionCode": 31,
+  "versionName": "1.1.20",
   "signerSha256": "6973568484920238d35d94425c70601210ca2eaf7e728326785b66fb7e9576c8",
   "schemaVersion": 1,
-  "apkSize": 5108086,
-  "apkSha256": "376c2735dce6f3db5940ec5d8f2727ee022d06e65865d8cb4c2feba3eb4b876d",
-  "notes": "模拟考试接入填空题和连线题，填空判分与日常练习一致；自动保存答案、部分连线和当前位置，可退出后继续；新增考试记录，可回看成绩与逐题解析，并保存题目快照。",
-  "sourceCommit": "fa41be400508e3911ac527f7e59e4b68eb1e37ce",
-  "releaseTag": "v1.1.19",
-  "apkUrl": "https://github.com/zhixiao113/AIQuizLite-AS/releases/download/v1.1.19/app-release.apk",
-  "publicationId": "679c82a6d2764d82b2ac53d3e03663a6",
-  "releasedAt": "2026-12-08T06:20:31+00:00"
+  "apkSize": 5115326,
+  "apkSha256": "70368a8863b01f36953b2429cc6c673959e56f212352bcdfe7b668a14aa2c68f",
+  "notes": "应用版本更新，云端已完成构建、测试与原签名校验。",
+  "sourceCommit": "7506b6892339494901d9327d93895294a2f3a7a8",
+  "releaseTag": "v1.1.20",
+  "apkUrl": "https://github.com/zhixiao113/AIQuizLite-AS/releases/download/v1.1.20/app-release.apk",
+  "publicationId": "b8a83738288c4aac800de010b92cb823",
+  "releasedAt": "2026-12-15T07:53:21+00:00"
 }
