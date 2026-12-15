@@ -1,15 +1,15 @@
 {
   "packageName": "com.example.aiquizlite",
-  "versionCode": 31,
-  "versionName": "1.1.20",
+  "versionCode": 32,
+  "versionName": "1.1.21",
   "signerSha256": "6973568484920238d35d94425c70601210ca2eaf7e728326785b66fb7e9576c8",
   "schemaVersion": 1,
-  "apkSize": 5115326,
-  "apkSha256": "70368a8863b01f36953b2429cc6c673959e56f212352bcdfe7b668a14aa2c68f",
+  "apkSize": 5123494,
+  "apkSha256": "95e66a50bb97aeaacc1d8f66df7857c03a58cb89aeb45333486d6d1910dbcc0e",
   "notes": "应用版本更新，云端已完成构建、测试与原签名校验。",
-  "sourceCommit": "7506b6892339494901d9327d93895294a2f3a7a8",
-  "releaseTag": "v1.1.20",
-  "apkUrl": "https://github.com/zhixiao113/AIQuizLite-AS/releases/download/v1.1.20/app-release.apk",
-  "publicationId": "b8a83738288c4aac800de010b92cb823",
-  "releasedAt": "2026-12-15T07:53:21+00:00"
+  "sourceCommit": "46a351952e9a17ffe9a212f463997f6d76058bbe",
+  "releaseTag": "v1.1.21",
+  "apkUrl": "https://github.com/zhixiao113/AIQuizLite-AS/releases/download/v1.1.21/app-release.apk",
+  "publicationId": "d94d1a1bd77c4c87b334804a6ecae222",
+  "releasedAt": "2026-12-15T08:22:09+00:00"
 }
