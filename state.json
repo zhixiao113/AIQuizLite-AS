@@ -1,5 +1,5 @@
 {
-  "highestCode": 32,
+  "highestCode": 33,
   "stable": {
     "packageName": "com.example.aiquizlite",
     "versionCode": 32,
@@ -391,6 +391,25 @@
       },
       "status": "stable",
       "previousCode": 31
+    },
+    "33": {
+      "manifest": {
+        "packageName": "com.example.aiquizlite",
+        "versionCode": 33,
+        "versionName": "1.1.22",
+        "signerSha256": "6973568484920238d35d94425c70601210ca2eaf7e728326785b66fb7e9576c8",
+        "schemaVersion": 1,
+        "apkSize": 5124006,
+        "apkSha256": "bf04192140f6221b1a5ea0429031c1f25d283e4592d670a453bd35dda44e2cb6",
+        "notes": "应用版本更新，云端已完成构建、测试与原签名校验。",
+        "sourceCommit": "d89c8f66563719ef4cb069f8fe024d4542a0171a",
+        "releaseTag": "v1.1.22",
+        "apkUrl": "https://github.com/zhixiao113/AIQuizLite-AS/releases/download/v1.1.22/app-release.apk",
+        "publicationId": "70b2932cb0674f8785c10e7aedf860d0",
+        "releasedAt": "2026-12-15T08:57:36+00:00"
+      },
+      "status": "candidate",
+      "previousCode": 32
     }
   }
 }
