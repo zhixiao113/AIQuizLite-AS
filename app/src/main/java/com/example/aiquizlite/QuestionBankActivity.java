@@ -12,12 +12,15 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -39,6 +42,8 @@ import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -50,6 +55,7 @@ public class QuestionBankActivity extends AppCompatActivity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
     private final List<QuestionRepository.QuestionBank> currentBanks = new ArrayList<>();
+    private final Map<String, String> bankDetails = new HashMap<>();
     private final ExecutorService packageExecutor = Executors.newSingleThreadExecutor();
     private final ActivityResultLauncher<Intent> libraryImportLauncher =
             registerForActivityResult(
@@ -69,6 +75,8 @@ public class QuestionBankActivity extends AppCompatActivity {
 
     private ScrollView scrollView;
     private LinearLayout cardsContainer;
+    private EditText bankSearch;
+    private QuestionBankGroups bankGroups = new QuestionBankGroups();
     private String selectedQuestionBankId;
     private View draggingRow;
     private float dragStartRawY;
@@ -121,6 +129,11 @@ public class QuestionBankActivity extends AppCompatActivity {
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        MaterialButton manage = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        manage.setText("管理");
+        manage.setOnClickListener(view -> showGroupBankPicker());
+        header.addView(manage);
+
         LinearLayout importToolbar = new LinearLayout(this);
         importToolbar.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams toolbarParams = new LinearLayout.LayoutParams(
@@ -169,6 +182,15 @@ public class QuestionBankActivity extends AppCompatActivity {
         hintParams.topMargin = dp(10);
         root.addView(hint, hintParams);
 
+        bankSearch = new EditText(this);
+        bankSearch.setSingleLine(true);
+        bankSearch.setHint("搜索题库名称");
+        bankSearch.setTextSize(16);
+        root.addView(bankSearch, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.setFocusableInTouchMode(true);
+        root.requestFocus();
+
         scrollView = new ScrollView(this);
         scrollView.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
         LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
@@ -185,9 +207,17 @@ public class QuestionBankActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         ));
+        bankSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                renderBankList();
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
     }
 
     private void renderCards() {
+        bankDetails.clear();
         currentBanks.clear();
         currentBanks.addAll(QuestionRepository.getQuestionBanks(this));
         QuestionRepository.QuestionBank selectedBank =
@@ -195,14 +225,206 @@ public class QuestionBankActivity extends AppCompatActivity {
         selectedQuestionBankId = selectedBank.getId();
         persistSelectedQuestionBankId();
 
+        bankGroups = QuestionBankGroups.decode(getSharedPreferences("question_repository", MODE_PRIVATE)
+                .getString(QuestionBankGroups.PREF_KEY, "{}"));
+        if (bankGroups.retainBanks(getBankIds(currentBanks))) saveGroups();
+        renderBankList();
+    }
+
+    private List<String> getBankIds(List<QuestionRepository.QuestionBank> banks) {
+        List<String> ids = new ArrayList<>();
+        for (QuestionRepository.QuestionBank bank : banks) ids.add(bank.getId());
+        return ids;
+    }
+
+    private void saveGroups() {
+        getSharedPreferences("question_repository", MODE_PRIVATE).edit()
+                .putString(QuestionBankGroups.PREF_KEY, bankGroups.encode()).apply();
+    }
+
+    private void renderBankList() {
         cardsContainer.removeAllViews();
-        for (QuestionRepository.QuestionBank bank : currentBanks) {
-            cardsContainer.addView(createBankRow(bank));
+        String query = bankSearch.getText().toString().trim();
+        if (!query.isEmpty()) {
+            for (QuestionRepository.QuestionBank bank : currentBanks) {
+                if (QuestionBankGroups.matches(bank.getDisplayName(), query)) {
+                    cardsContainer.addView(createBankRow(bank));
+                }
+            }
+            if (cardsContainer.getChildCount() == 0) addListLabel(cardsContainer, "没有匹配的题库");
+            return;
         }
+
+        for (QuestionBankGroups.Group group : bankGroups.all()) {
+            List<QuestionRepository.QuestionBank> members = new ArrayList<>();
+            String current = null;
+            for (QuestionRepository.QuestionBank bank : currentBanks) {
+                if (bankGroups.groupOf(bank.getId()) != group) continue;
+                members.add(bank);
+                if (bank.getId().equals(selectedQuestionBankId)) current = bank.getDisplayName();
+            }
+            LinearLayout header = new LinearLayout(this);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            MaterialButton toggle = new MaterialButton(this, null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            String label = group.name + " · " + members.size() + " 个题库";
+            if (!group.expanded && current != null) label += "\n当前：" + current;
+            toggle.setText((group.expanded ? "▾  " : "▸  ") + label);
+            toggle.setContentDescription((group.expanded ? "折叠 " : "展开 ") + label);
+            toggle.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            toggle.setOnClickListener(view -> {
+                group.expanded = !group.expanded;
+                saveGroups();
+                renderBankList();
+            });
+            header.addView(toggle, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            MaterialButton menu = new MaterialButton(this, null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            menu.setText("⋯");
+            menu.setContentDescription("管理分组：" + group.name);
+            menu.setMinWidth(dp(48));
+            menu.setMinimumWidth(dp(48));
+            menu.setPadding(0, 0, 0, 0);
+            menu.setOnClickListener(view -> showGroupMenu(group));
+            header.addView(menu, new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
+            cardsContainer.addView(header);
+            if (group.expanded) {
+                LinearLayout section = addBankSection();
+                if (members.isEmpty()) addListLabel(section, "此分组没有题库");
+                for (QuestionRepository.QuestionBank bank : members) section.addView(createBankRow(bank));
+            }
+        }
+        if (!bankGroups.all().isEmpty()) addListLabel(cardsContainer, "未分组");
+        LinearLayout ungrouped = bankGroups.all().isEmpty() ? cardsContainer : addBankSection();
+        for (QuestionRepository.QuestionBank bank : currentBanks) {
+            if (bankGroups.groupOf(bank.getId()) == null) ungrouped.addView(createBankRow(bank));
+        }
+        if (ungrouped.getChildCount() == 0) addListLabel(ungrouped, "没有未分组的题库");
+    }
+
+    private LinearLayout addBankSection() {
+        LinearLayout section = new LinearLayout(this);
+        section.setOrientation(LinearLayout.VERTICAL);
+        cardsContainer.addView(section);
+        return section;
+    }
+
+    private void addListLabel(LinearLayout section, String text) {
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextColor(getColor(R.color.brand_text_secondary));
+        label.setPadding(dp(4), dp(10), dp(4), dp(10));
+        section.addView(label);
+    }
+
+    private void showGroupBankPicker() {
+        List<QuestionRepository.QuestionBank> candidates = new ArrayList<>(currentBanks);
+        String[] labels = new String[candidates.size()];
+        boolean[] checked = new boolean[candidates.size()];
+        for (int i = 0; i < candidates.size(); i++) {
+            QuestionRepository.QuestionBank bank = candidates.get(i);
+            QuestionBankGroups.Group group = bankGroups.groupOf(bank.getId());
+            labels[i] = bank.getDisplayName() + (group == null ? "" : " · " + group.name);
+        }
+        AlertDialog picker = new AlertDialog.Builder(this)
+                .setTitle("选择要分组的题库")
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                    checked[which] = isChecked;
+                    boolean any = false;
+                    for (boolean selected : checked) any |= selected;
+                    ((AlertDialog) dialog).getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(any);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("下一步", (dialog, which) -> {
+                    List<String> ids = new ArrayList<>();
+                    for (int i = 0; i < checked.length; i++) {
+                        if (checked[i]) ids.add(candidates.get(i).getId());
+                    }
+                    if (!ids.isEmpty()) showGroupDestination(ids);
+                })
+                .show();
+        picker.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+    }
+
+    private void showGroupDestination(List<String> ids) {
+        List<QuestionBankGroups.Group> choices = bankGroups.all();
+        String[] labels = new String[choices.size() + 2];
+        labels[0] = "＋ 新建分组";
+        labels[1] = "移出分组（放回未分组）";
+        for (int i = 0; i < choices.size(); i++) labels[i + 2] = choices.get(i).name;
+        new AlertDialog.Builder(this)
+                .setTitle("移动 " + ids.size() + " 个题库到")
+                .setItems(labels, (dialog, index) -> {
+                    if (index == 0) showGroupNameDialog(null, ids);
+                    else {
+                        bankGroups.move(ids, index == 1 ? null : choices.get(index - 2));
+                        saveGroups();
+                        renderBankList();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showGroupMenu(QuestionBankGroups.Group group) {
+        new AlertDialog.Builder(this).setTitle(group.name)
+                .setItems(new String[]{"重命名", "解散分组"}, (dialog, index) -> {
+                    if (index == 0) showGroupNameDialog(group, null);
+                    else new AlertDialog.Builder(this)
+                            .setTitle("解散分组？")
+                            .setMessage("题库会回到未分组，刷题记录不会删除。")
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton("解散", (confirm, which) -> {
+                                bankGroups.dissolve(group);
+                                saveGroups();
+                                renderBankList();
+                            }).show();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showGroupNameDialog(QuestionBankGroups.Group group, List<String> ids) {
+        EditText input = new EditText(this);
+        input.setHint("分组名称");
+        input.setSingleLine(true);
+        if (group != null) {
+            input.setText(group.name);
+            input.selectAll();
+        }
+        LinearLayout inputBox = new LinearLayout(this);
+        inputBox.setPadding(dp(24), 0, dp(24), 0);
+        inputBox.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(group == null ? "新建分组" : "重命名分组")
+                .setView(inputBox)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("保存", null)
+                .create();
+        input.requestFocus();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            try {
+                String name = input.getText().toString();
+                if (group == null) bankGroups.move(ids, bankGroups.create(name));
+                else bankGroups.rename(group, name);
+                saveGroups();
+                dialog.dismiss();
+                renderBankList();
+            } catch (IllegalArgumentException e) {
+                input.setError(e.getMessage());
+            }
+        });
     }
 
     private View createBankRow(QuestionRepository.QuestionBank bank) {
         FrameLayout row = new FrameLayout(this);
+        row.setTag(bank);
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -280,7 +502,10 @@ public class QuestionBankActivity extends AppCompatActivity {
         textBox.addView(name);
 
         TextView detail = new TextView(this);
-        detail.setText(buildBankDetail(bank));
+        QuestionBankGroups.Group group = bankGroups.groupOf(bank.getId());
+        String groupLabel = !bankSearch.getText().toString().trim().isEmpty()
+                ? "分组：" + (group == null ? "未分组" : group.name) + "\n" : "";
+        detail.setText(groupLabel + bankDetails.computeIfAbsent(bank.getId(), id -> buildBankDetail(bank)));
         detail.setTextColor(getColor(R.color.brand_text_secondary));
         detail.setTextSize(14);
         detail.setPadding(0, dp(6), 0, 0);
@@ -345,8 +570,8 @@ public class QuestionBankActivity extends AppCompatActivity {
                     downY[0] = event.getRawY();
                     startTranslationX[0] = view.getTranslationX();
                     swiping[0] = false;
-                    longPressArmed[0] = true;
-                    handler.postDelayed(startDrag, DRAG_HOLD_MS);
+                    longPressArmed[0] = bankSearch.getText().toString().trim().isEmpty();
+                    if (longPressArmed[0]) handler.postDelayed(startDrag, DRAG_HOLD_MS);
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     float dx = event.getRawX() - downX[0];
@@ -409,9 +634,12 @@ public class QuestionBankActivity extends AppCompatActivity {
     }
 
     private void beginDrag(View row) {
+        if (!(row.getParent() instanceof LinearLayout)) return;
+        LinearLayout section = (LinearLayout) row.getParent();
+        if (section.getChildCount() < 2) return;
         dragging = true;
         draggingRow = row;
-        dragFromIndex = cardsContainer.indexOfChild(row);
+        dragFromIndex = section.indexOfChild(row);
         dragTargetIndex = dragFromIndex;
         dragStartRawY = 0f;
         dragStartElevation = row.getElevation();
@@ -448,8 +676,12 @@ public class QuestionBankActivity extends AppCompatActivity {
         row.setLayerType(View.LAYER_TYPE_NONE, null);
 
         if (fromIndex >= 0 && toIndex >= 0 && fromIndex != toIndex) {
-            QuestionRepository.QuestionBank moved = currentBanks.remove(fromIndex);
-            currentBanks.add(toIndex, moved);
+            LinearLayout section = (LinearLayout) row.getParent();
+            List<QuestionRepository.QuestionBank> banks = new ArrayList<>();
+            for (int i = 0; i < section.getChildCount(); i++) {
+                banks.add((QuestionRepository.QuestionBank) section.getChildAt(i).getTag());
+            }
+            QuestionBankGroups.reorderWithin(currentBanks, banks, fromIndex, toIndex);
             saveCurrentOrder();
         }
 
@@ -474,8 +706,9 @@ public class QuestionBankActivity extends AppCompatActivity {
             return;
         }
         int shift = row.getHeight() + dp(12);
-        for (int i = 0; i < cardsContainer.getChildCount(); i++) {
-            View child = cardsContainer.getChildAt(i);
+        LinearLayout section = (LinearLayout) row.getParent();
+        for (int i = 0; i < section.getChildCount(); i++) {
+            View child = section.getChildAt(i);
             if (child == row) {
                 continue;
             }
@@ -490,8 +723,9 @@ public class QuestionBankActivity extends AppCompatActivity {
     }
 
     private void clearDragOffsets(View row) {
-        for (int i = 0; i < cardsContainer.getChildCount(); i++) {
-            View child = cardsContainer.getChildAt(i);
+        LinearLayout section = (LinearLayout) row.getParent();
+        for (int i = 0; i < section.getChildCount(); i++) {
+            View child = section.getChildAt(i);
             if (child == row) {
                 continue;
             }
@@ -501,9 +735,10 @@ public class QuestionBankActivity extends AppCompatActivity {
 
     private int findDropIndex(View row) {
         float movingCenter = row.getTop() + row.getTranslationY() + row.getHeight() / 2f;
-        int targetIndex = cardsContainer.indexOfChild(row);
-        for (int i = 0; i < cardsContainer.getChildCount(); i++) {
-            View child = cardsContainer.getChildAt(i);
+        LinearLayout section = (LinearLayout) row.getParent();
+        int targetIndex = section.indexOfChild(row);
+        for (int i = 0; i < section.getChildCount(); i++) {
+            View child = section.getChildAt(i);
             if (child == row) {
                 continue;
             }
@@ -515,7 +750,7 @@ public class QuestionBankActivity extends AppCompatActivity {
                 break;
             }
         }
-        return Math.max(0, Math.min(targetIndex, currentBanks.size() - 1));
+        return Math.max(0, Math.min(targetIndex, section.getChildCount() - 1));
     }
 
     private void saveCurrentOrder() {

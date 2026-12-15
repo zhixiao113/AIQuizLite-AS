@@ -158,6 +158,7 @@ public final class FullBackupManager {
         clearLearningRecords(context);
         clearOrdinarySettings(context);
         QuestionRepository.clearImportedQuestionBanks(context);
+        preferences(context, PREF_QUESTION_REPOSITORY).edit().remove(QuestionBankGroups.PREF_KEY).commit();
         new AiExplanationCache(context).clear();
         context.getSharedPreferences(MainActivity.PREF_NAME, Context.MODE_PRIVATE)
                 .edit().clear().commit();
