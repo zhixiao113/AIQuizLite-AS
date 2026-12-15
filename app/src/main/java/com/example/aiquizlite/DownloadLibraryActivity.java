@@ -18,13 +18,14 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 
-import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -54,6 +55,14 @@ public class DownloadLibraryActivity extends AppCompatActivity {
     private TextView manageButton;
     private TextView selectedCountText;
     private TextView operationBanner;
+
+    private final ActivityResultLauncher<Intent> importLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    setResult(RESULT_OK, result.getData());
+                    finish();
+                }
+            });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -522,27 +531,17 @@ public class DownloadLibraryActivity extends AppCompatActivity {
         if (operationRunning) {
             return;
         }
-        setOperation("正在导入：" + record.getDisplayName(), true);
-        executor.execute(() -> {
-            try (InputStream input = DownloadArchiveStore.open(this, record)) {
-                QuestionRepository.QuestionBank imported =
-                        QuestionBankPackageManager.importPackage(this, input);
-                runOnUiThread(() -> {
-                    setOperation(null, false);
-                    Intent result = new Intent();
-                    result.putExtra(EXTRA_IMPORTED_BANK_ID, imported.getId());
-                    setResult(RESULT_OK, result);
-                    Toast.makeText(
-                            this,
-                            "已导入：" + imported.getDisplayName(),
-                            Toast.LENGTH_SHORT
-                    ).show();
-                    finish();
-                });
-            } catch (Exception e) {
-                showError("导入失败", e);
-            }
-        });
+        try {
+            Uri uri = DownloadArchiveStore.shareUri(this, record);
+            Intent intent = new Intent(Intent.ACTION_VIEW)
+                    .setClass(this, ImportQuestionBankActivity.class)
+                    .setDataAndType(uri, "application/zip")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    .putExtra(ImportQuestionBankActivity.EXTRA_ARCHIVE_NAME, record.getDisplayName());
+            importLauncher.launch(intent);
+        } catch (Exception error) {
+            showError("无法打开题库", error);
+        }
     }
 
     private void setOperation(String message, boolean running) {

@@ -66,7 +66,7 @@ public class QuestionBankGroupingFlowTest {
         try (ActivityScenario<QuestionBankActivity> scenario = ActivityScenario.launch(intent)) {
             onView(withText("当前题库")).check(matches(isDisplayed()));
             onView(withText("导入题库")).perform(click());
-            onData(equalTo("选择 JSON / ZIP")).check(matches(isDisplayed()));
+            onData(equalTo("从微信导入")).check(matches(isDisplayed()));
             onData(equalTo("从下载库导入")).check(matches(isDisplayed()));
             androidx.test.espresso.Espresso.pressBack();
 

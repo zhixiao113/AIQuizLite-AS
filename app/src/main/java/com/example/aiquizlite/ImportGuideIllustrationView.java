@@ -12,8 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class ImportGuideIllustrationView extends View {
-    public static final int MODE_LOCAL_FILE = 0;
-    public static final int MODE_JSON_PASTE = 1;
+    public static final int MODE_DOWNLOAD_LIBRARY = 0;
     public static final int MODE_WECHAT_SHARE = 2;
 
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -21,7 +20,7 @@ public class ImportGuideIllustrationView extends View {
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint arrowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<String> labels = new ArrayList<>();
-    private int mode = MODE_LOCAL_FILE;
+    private int mode = MODE_DOWNLOAD_LIBRARY;
 
     public ImportGuideIllustrationView(Context context) {
         super(context);
@@ -36,18 +35,14 @@ public class ImportGuideIllustrationView extends View {
     public void setMode(int mode) {
         this.mode = mode;
         labels.clear();
-        if (mode == MODE_JSON_PASTE) {
-            labels.add("JSON");
-            labels.add("复制");
-            labels.add("导入页");
-        } else if (mode == MODE_WECHAT_SHARE) {
+        if (mode == MODE_WECHAT_SHARE) {
             labels.add("电脑");
             labels.add("微信");
             labels.add("AIQuizLite");
         } else {
-            labels.add("JSON/ZIP");
-            labels.add("选择文件");
-            labels.add("导入页");
+            labels.add("下载库");
+            labels.add("选择 ZIP");
+            labels.add("选择分组");
         }
         invalidate();
     }
@@ -69,7 +64,7 @@ public class ImportGuideIllustrationView extends View {
         arrowPaint.setStrokeWidth(dp(2));
         arrowPaint.setStrokeCap(Paint.Cap.ROUND);
 
-        setMode(MODE_LOCAL_FILE);
+        setMode(MODE_DOWNLOAD_LIBRARY);
     }
 
     @Override
@@ -108,10 +103,8 @@ public class ImportGuideIllustrationView extends View {
         textPaint.setTextSize(dp(11));
         textPaint.setColor(0xFF6D7A8C);
         String caption = mode == MODE_WECHAT_SHARE
-                ? "微信文件通过“用其他应用打开”进入导入页"
-                : mode == MODE_JSON_PASTE
-                ? "复制已有题库 JSON，粘贴后检查导入"
-                : "选择已有 JSON / ZIP，导入本地题库";
+                ? "在微信打开文件，选择用 AIQuizLite 打开"
+                : "选择一个已保存的 ZIP 题库包";
         canvas.drawText(caption, width / 2f, height - dp(12), textPaint);
         textPaint.setFakeBoldText(true);
         textPaint.setTextSize(dp(13));

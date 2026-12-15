@@ -61,20 +61,14 @@ public class ImportGuideActivity extends AppCompatActivity {
         addGuideSection(
                 content,
                 "从微信导入",
-                "把已有 JSON 或 ZIP 题库发到微信，点开后选择“用其他应用打开”或“分享”，再选择 AIQuizLite。JSON 可检查后保存，ZIP 会直接导入题库与图片。",
+                "用浏览器扩展导出题库，把文件发到微信的聊天或文件传输助手。打开文件，选择「用其他应用打开」或「分享」，再选 AIQuizLite。读取后可选已有分组、新建分组或不分组。",
                 ImportGuideIllustrationView.MODE_WECHAT_SHARE
         );
         addGuideSection(
                 content,
-                "粘贴题库 JSON",
-                "复制在外部整理好的题库 JSON，点击“粘贴题库 JSON”。应用会清理代码块、识别题库名并显示题目数量；确认后点击“完成”。此过程不调用 AI。",
-                ImportGuideIllustrationView.MODE_JSON_PASTE
-        );
-        addGuideSection(
-                content,
-                "选择本地文件",
-                "把 .json 或 .zip 题库保存到手机，在总题库点击“＋ 导入题库”，再选择本地 JSON / ZIP 文件。JSON 可检查后保存；ZIP 直接导入。下载库里的 ZIP 也可通过“下载库导入”使用。",
-                ImportGuideIllustrationView.MODE_LOCAL_FILE
+                "从下载库导入",
+                "在总题库点「导入题库 → 从下载库导入」，选一个已保存的 ZIP，然后确认分组。",
+                ImportGuideIllustrationView.MODE_DOWNLOAD_LIBRARY
         );
         addFormatTip(content);
     }

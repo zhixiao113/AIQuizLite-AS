@@ -17,7 +17,7 @@
     <string name="browser_extension_step_3_title">告诉助手要整理哪份题库</string>
     <string name="browser_extension_step_3_body">发送“把这份题库导出来，共 N 题”。核对题数和待处理项后，下载 JSON 或含原图的 ZIP 文件。</string>
     <string name="browser_extension_step_4_title">传到手机，导入练习</string>
-    <string name="browser_extension_step_4_body">通过微信或文件传输把题库保存到手机，在本应用点“＋ 导入题库”，选择 JSON / ZIP 文件。</string>
+    <string name="browser_extension_step_4_body">把文件发到微信的文件传输助手，在微信打开文件并选择“用其他应用打开” → AIQuizLite，再确认导入分组。</string>
     <string name="browser_extension_repository">项目与安装说明</string>
     <string name="browser_extension_repository_hint">查看源码、使用文档与问题反馈</string>
     <string name="browser_extension_open_repository">打开 GitHub 项目与安装说明</string>

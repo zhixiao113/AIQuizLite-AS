@@ -91,6 +91,7 @@ public class QuestionBankActivity extends AppCompatActivity {
     private String searchOnRestore = "";
     private QuestionBankGroups bankGroups = new QuestionBankGroups();
     private String selectedQuestionBankId;
+    private boolean hasResumed;
     private View draggingRow;
     private float dragStartRawY;
     private float dragStartElevation;
@@ -138,6 +139,12 @@ public class QuestionBankActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (hasResumed) {
+            // An incoming Android share can import a bank without an Activity result here.
+            selectedQuestionBankId = getSharedPreferences(MainActivity.PREF_NAME, MODE_PRIVATE)
+                    .getString(MainActivity.KEY_SELECTED_BANK, selectedQuestionBankId);
+        }
+        hasResumed = true;
         QuestionRepository.resetCache();
         renderCards();
     }
@@ -205,8 +212,8 @@ public class QuestionBankActivity extends AppCompatActivity {
         toolbar.addView(importButton, importParams);
         importButton.setOnClickListener(view -> new AlertDialog.Builder(this)
                 .setTitle("导入题库")
-                .setItems(new String[]{"选择 JSON / ZIP", "从下载库导入"}, (dialog, which) -> {
-                    if (which == 0) libraryImportLauncher.launch(new Intent(this, ImportQuestionBankActivity.class));
+                .setItems(new String[]{"从微信导入", "从下载库导入"}, (dialog, which) -> {
+                    if (which == 0) openWeChatForImport();
                     else openDownloadLibraryForImport();
                 }).setNegativeButton(android.R.string.cancel, null).show());
 
@@ -989,6 +996,27 @@ public class QuestionBankActivity extends AppCompatActivity {
         Intent intent = new Intent(this, QuestionBankEditorActivity.class);
         intent.putExtra(QuizActivity.EXTRA_QUESTION_BANK, questionBankId);
         startActivity(intent);
+    }
+
+    private void openWeChatForImport() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage("com.tencent.mm");
+        if (launch != null) {
+            try {
+                startActivity(launch);
+                Toast.makeText(this, "在微信打开题库文件，选择「用其他应用打开」→ AIQuizLite",
+                        Toast.LENGTH_LONG).show();
+                return;
+            } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+                // WeChat may be unavailable in this Android profile.
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("无法打开微信")
+                .setMessage("安装微信后，在聊天里打开题库文件，选择「用其他应用打开」或「分享」，再选 AIQuizLite。")
+                .setNeutralButton("查看教程", (dialog, which) ->
+                        startActivity(new Intent(this, ImportGuideActivity.class)))
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     private void openDownloadLibraryForImport() {

@@ -123,6 +123,12 @@ public final class QuestionBankPackageManager {
             Context context,
             InputStream source
     ) throws Exception {
+        try (PreparedPackage prepared = preparePackage(context, source)) {
+            return savePreparedPackage(context, prepared);
+        }
+    }
+
+    static PreparedPackage preparePackage(Context context, InputStream source) throws Exception {
         File tempRoot = new File(context.getCacheDir(), IMPORT_TEMP_DIR);
         if (!tempRoot.exists() && !tempRoot.mkdirs()) {
             throw new IllegalStateException("无法创建导入临时目录");
@@ -132,48 +138,78 @@ public final class QuestionBankPackageManager {
             throw new IllegalStateException("无法创建导入临时目录");
         }
         try {
-            PackagedBank packaged = readPackage(source, temp);
-            JSONArray packagedQuestions = packaged.questions;
-            String displayName = uniqueDisplayName(context, packaged.displayName);
-
-            JSONArray placeholderQuestions = new JSONArray(packagedQuestions.toString());
-            for (int i = 0; i < placeholderQuestions.length(); i++) {
-                placeholderQuestions.getJSONObject(i).put("image", JSONObject.NULL);
-                placeholderQuestions.getJSONObject(i).put("explanationImages", new JSONArray());
-            }
-            QuestionRepository.QuestionBank created = QuestionRepository.importQuestionBank(
-                    context,
-                    displayName,
-                    placeholderQuestions
-            );
-            try {
-                JSONArray importedQuestions = new JSONArray(packagedQuestions.toString());
-                Map<String, String> importedImages = new HashMap<>();
-                for (int i = 0; i < importedQuestions.length(); i++) {
-                    JSONObject item = importedQuestions.getJSONObject(i);
-                    String image = optionalImageReference(item);
-                    item.put("image", image.isEmpty() ? JSONObject.NULL
-                            : importImage(context, created.getId(), temp, image, importedImages));
-                    JSONArray explanationImages = item.optJSONArray("explanationImages");
-                    JSONArray localExplanations = new JSONArray();
-                    if (explanationImages != null) for (int j = 0; j < explanationImages.length(); j++) {
-                        localExplanations.put(importImage(context, created.getId(), temp,
-                                explanationImages.getString(j), importedImages));
-                    }
-                    item.put("explanationImages", localExplanations);
-                }
-                List<Question> parsed = QuestionRepository.parsePackagedQuestions(
-                        importedQuestions,
-                        displayName
-                );
-                QuestionRepository.saveImportedQuestionBank(context, created.getId(), parsed);
-                return QuestionRepository.findQuestionBank(context, created.getId());
-            } catch (Exception e) {
-                QuestionRepository.deleteQuestionBank(context, created.getId());
-                throw e;
-            }
-        } finally {
+            return new PreparedPackage(temp, readPackage(source, temp));
+        } catch (Exception error) {
             deleteTree(temp);
+            throw error;
+        }
+    }
+
+    static QuestionRepository.QuestionBank savePreparedPackage(Context context, PreparedPackage prepared)
+            throws Exception {
+        File temp = prepared.directory;
+        PackagedBank packaged = prepared.bank;
+        JSONArray packagedQuestions = packaged.questions;
+        String displayName = uniqueDisplayName(context, packaged.displayName);
+
+        JSONArray placeholderQuestions = new JSONArray(packagedQuestions.toString());
+        for (int i = 0; i < placeholderQuestions.length(); i++) {
+            placeholderQuestions.getJSONObject(i).put("image", JSONObject.NULL);
+            placeholderQuestions.getJSONObject(i).put("explanationImages", new JSONArray());
+        }
+        QuestionRepository.QuestionBank created = QuestionRepository.importQuestionBank(
+                context,
+                displayName,
+                placeholderQuestions
+        );
+        try {
+            JSONArray importedQuestions = new JSONArray(packagedQuestions.toString());
+            Map<String, String> importedImages = new HashMap<>();
+            for (int i = 0; i < importedQuestions.length(); i++) {
+                JSONObject item = importedQuestions.getJSONObject(i);
+                String image = optionalImageReference(item);
+                item.put("image", image.isEmpty() ? JSONObject.NULL
+                        : importImage(context, created.getId(), temp, image, importedImages));
+                JSONArray explanationImages = item.optJSONArray("explanationImages");
+                JSONArray localExplanations = new JSONArray();
+                if (explanationImages != null) for (int j = 0; j < explanationImages.length(); j++) {
+                    localExplanations.put(importImage(context, created.getId(), temp,
+                            explanationImages.getString(j), importedImages));
+                }
+                item.put("explanationImages", localExplanations);
+            }
+            List<Question> parsed = QuestionRepository.parsePackagedQuestions(
+                    importedQuestions,
+                    displayName
+            );
+            QuestionRepository.saveImportedQuestionBank(context, created.getId(), parsed);
+            return QuestionRepository.findQuestionBank(context, created.getId());
+        } catch (Exception e) {
+            QuestionRepository.deleteQuestionBank(context, created.getId());
+            throw e;
+        }
+    }
+
+    static final class PreparedPackage implements AutoCloseable {
+        private final File directory;
+        private final PackagedBank bank;
+
+        PreparedPackage(File directory, PackagedBank bank) {
+            this.directory = directory;
+            this.bank = bank;
+        }
+
+        String displayName() {
+            return bank.displayName;
+        }
+
+        int questionCount() {
+            return bank.questions.length();
+        }
+
+        @Override
+        public void close() {
+            deleteTree(directory);
         }
     }
 
